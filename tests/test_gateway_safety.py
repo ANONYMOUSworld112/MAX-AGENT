@@ -90,6 +90,21 @@ def test_full_access_keeps_package_install_behind_confirmation():
     gateway.shutdown()
 
 
+@pytest.mark.parametrize(
+    "action",
+    ["send_message", "send_email", "delete_file", "move_file", "pip_install"],
+)
+def test_full_access_does_not_approve_external_or_destructive_actions(action):
+    gateway = ExecutionGateway(full_access=True)
+    gateway.register_handler(action, lambda _name, _params: {"verified": True})
+    request = ActionRequest(action=action, risk_level=RiskLevel.LOW,
+                           channel_trust=ChannelTrust.SEMI_TRUSTED)
+
+    with pytest.raises(ConfirmationRequiredError):
+        gateway.execute(request)
+    gateway.shutdown()
+
+
 def test_full_access_still_rejects_prohibited_actions():
     gateway = ExecutionGateway(full_access=True)
     gateway.register_action_risk("test_action", RiskLevel.PROHIBITED)

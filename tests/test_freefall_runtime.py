@@ -1,4 +1,5 @@
 import json
+import threading
 from pathlib import Path
 
 import pytest
@@ -46,6 +47,51 @@ def test_windows_control_call_uses_owner_token_and_loopback(monkeypatch, tmp_pat
     assert result == {"state": "idle"}
     assert fake.address == ("127.0.0.1", 45678)
     assert json.loads(fake.sent) == {"op": "tasks", "token": token}
+
+
+def test_freefall_stop_uses_independent_control_connection(monkeypatch, tmp_path: Path):
+    token = "b" * 64
+    endpoint = tmp_path / ".freefall"
+    endpoint.mkdir()
+    (endpoint / "control-8765.json").write_text(json.dumps({"port": 45678, "token": token}))
+    task_started = threading.Event()
+    release_task = threading.Event()
+    sockets = []
+
+    class ConcurrentSocket(FakeSocket):
+        def sendall(self, data):
+            super().sendall(data)
+            operation = json.loads(data)["op"]
+            self.operation = operation
+            if operation == "run_task":
+                task_started.set()
+
+        def recv(self, _size):
+            if self.operation == "run_task":
+                release_task.wait(2)
+                return b'{"value":{"task_id":1}}\n'
+            return b'{"value":{"stopped":true}}\n'
+
+    def make_socket(*_args):
+        sock = ConcurrentSocket(b"")
+        sockets.append(sock)
+        return sock
+
+    monkeypatch.setattr("core.freefall_runtime.socket.socket", make_socket)
+    client = FreefallControlClient(home=tmp_path, platform_name="nt", timeout=2)
+    task_result = []
+    task_thread = threading.Thread(
+        target=lambda: task_result.append(client.call("run_task", text="wait")),
+    )
+    task_thread.start()
+    assert task_started.wait(1)
+
+    stop_result = client.call("stop", timeout=1)
+    assert stop_result == {"stopped": True}
+    assert len(sockets) == 2
+    release_task.set()
+    task_thread.join(1)
+    assert task_result == [{"task_id": 1}]
 
 
 def test_missing_freefall_endpoint_fails_closed(tmp_path: Path):

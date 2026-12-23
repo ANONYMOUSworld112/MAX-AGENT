@@ -40,3 +40,27 @@ def test_full_access_can_be_disabled_to_restore_hud_confirmation(monkeypatch):
     confirm.resolve(False)
     assert calls == []
     assert hidden == [True]
+
+
+def test_expired_confirmation_never_runs_action(monkeypatch):
+    calls = []
+    shown = []
+    hidden = []
+    now = [100.0]
+    monkeypatch.setenv("MAX_FULL_ACCESS", "0")
+    monkeypatch.setattr(confirm.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(confirm, "_show_cb", lambda *args: shown.append(args))
+    monkeypatch.setattr(confirm, "_hide_cb", lambda: hidden.append(True))
+
+    pending = confirm.request(
+        key="restart", title="Restart", detail="Restart the machine",
+        run=lambda: calls.append("ran") or "done",
+    )
+    assert pending.startswith("[CONFIRMATION_PENDING]")
+    now[0] += confirm.TIMEOUT_SECONDS + 1
+
+    confirm.resolve(True)
+
+    assert calls == []
+    assert shown == [("Restart", "Restart the machine")]
+    assert hidden == [True]

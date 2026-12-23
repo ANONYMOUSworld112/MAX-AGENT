@@ -32,14 +32,15 @@
 | Secret values enter audit records | Recursive sanitizer runs before gateway audit storage | Legacy logs still need complete redaction review |
 | Tool result is mistaken for task success | Missing postcondition evidence becomes UNKNOWN; file mutations and Playwright navigation use action-bound state checks | External delivery and most native desktop handlers lack independent postcondition evidence |
 | Prompt injection asks MAX to send, delete, or modify | High-risk actions require approval even when `MAX_FULL_ACCESS=1`; unknown tools fail closed | Taint integration and prompt-injection tests are incomplete; this remains an application-level trust boundary |
-| Desktop control continues after interruption | Gateway cancellation generation suppresses stale results; emergency hotkey disarms new gateway actions; common held keys and mouse buttons are released | A running non-cooperative handler may continue its side effect; Freefall and user-takeover behavior still need real-host validation |
+| Desktop control continues after interruption | Gateway cancellation generation suppresses stale results; emergency hotkey disarms new gateway actions; common held keys and mouse buttons are released; cooperative browser, file search, and desktop-organize handlers check cancellation | A running non-cooperative handler or OS/provider call may continue its side effect. Immediate process termination is not guaranteed. Freefall and user-takeover behavior still need real-host validation |
+| Freefall frame reveals private content or is stale | MAX removes JPEG/image blobs from the text tool response and does not forward them as native image content | The pinned Freefall observe response does not give MAX enough verifiable frame-freshness and privacy metadata to safely forward the image. Native image delivery is disabled pending a protocol contract |
 | Plugin settings are reset during migration | Existing config store and plugin loader are retained | No installed plugins/settings were available for comparison |
 
 ## Required next controls
 
 1. Test direct Freefall protocol behavior against a live Windows runtime.
-2. Define and validate Freefall frame privacy and freshness evidence before passing JPEGs to Gemini as native image content.
-3. Test cancellation, key/mouse release, shutdown cleanup, and user takeover.
+2. Add a Freefall frame privacy and freshness contract before enabling native JPEG delivery to Gemini.
+3. Test cancellation, key/mouse release, shutdown cleanup, and user takeover on a real Windows host. The existing `GetLastInputInfo` monitor cannot be treated as physical-input-only because automation-generated input can update system last-input state.
 4. Add prompt-injection fixtures for web, screen, and plugin content.
 5. Scan repository history and remaining logging paths without exposing detected values.
 
