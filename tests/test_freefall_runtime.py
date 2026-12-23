@@ -139,6 +139,24 @@ def test_freefall_advertises_only_verified_safe_modes_and_rejects_others():
     gateway.shutdown()
 
 
+def test_freefall_observe_jpeg_is_not_serialized_as_plain_tool_text():
+    class FakeClient:
+        timeout = 5.0
+
+        def call(self, operation, **arguments):
+            return {"jpeg": "encoded-private-frame", "seq": 12, "label": "Ready"}
+
+    gateway = ExecutionGateway(full_access=True)
+    adapter = FreefallGatewayAdapter(FakeClient(), gateway)
+
+    output = adapter.execute("freefall_observe", {})
+
+    assert "encoded-private-frame" not in output
+    assert '"jpeg_omitted": true' in output
+    assert '"seq": 12' in output
+    gateway.shutdown()
+
+
 def test_point_uses_freefalls_validated_act_command():
     class FakeClient:
         calls = []

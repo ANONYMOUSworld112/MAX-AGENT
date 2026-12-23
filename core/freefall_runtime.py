@@ -20,6 +20,23 @@ from core.security.sanitizer import sanitize_data, sanitize_text
 logger = logging.getLogger("max.freefall")
 MAX_REPLY_BYTES = 16 << 20
 _SAFE_ADVERTISED_MODES = ("dry-run", "guide")
+
+
+def _omit_image_bytes(value: Any) -> Any:
+    """Keep frame blobs out of text tool output until native image delivery is safe."""
+    if isinstance(value, dict):
+        cleaned = {}
+        for key, item in value.items():
+            if str(key).lower() in {"jpeg", "image", "image_b64", "image_base64", "screenshot"}:
+                cleaned[f"{key}_omitted"] = True
+            else:
+                cleaned[key] = _omit_image_bytes(item)
+        return cleaned
+    if isinstance(value, list):
+        return [_omit_image_bytes(item) for item in value]
+    return value
+
+
 _FREEFALL_TOOLS: dict[str, tuple[str, dict[str, Any], RiskLevel]] = {
     "freefall_observe": ("Observe the current Freefall frame and mode.", {
         "type": "OBJECT", "properties": {},
@@ -215,7 +232,11 @@ class FreefallGatewayAdapter:
             logger.warning("Freefall call failed: %s", sanitize_text(str(exc)))
             return f"FAILED: Freefall control call failed: {sanitize_text(str(exc))}"
 
-        payload = json.dumps(sanitize_data(result.output), ensure_ascii=False, default=str)
+        payload = json.dumps(
+            sanitize_data(_omit_image_bytes(result.output)),
+            ensure_ascii=False,
+            default=str,
+        )
         if result.success:
             return f"SUCCESS: {payload}"
         return (f"{result.verification_outcome.value}: Freefall returned, but MAX did not verify "

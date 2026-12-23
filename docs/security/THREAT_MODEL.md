@@ -30,7 +30,7 @@
 | Model forges a user's approval | MAX creates and consumes one-time gateway request IDs; model arguments cannot mark a request confirmed | Qt confirmation and expiry behavior need interactive tests |
 | Model connects to an untrusted Freefall endpoint | Windows client only connects to loopback and requires the 64-hex owner token; non-Windows uses the local Unix socket | Endpoint-file ACL and stale endpoint handling need live Windows validation |
 | Secret values enter audit records | Recursive sanitizer runs before gateway audit storage | Legacy logs still need complete redaction review |
-| Tool result is mistaken for task success | Missing postcondition evidence becomes UNKNOWN | Some handlers lack independent postcondition evidence |
+| Tool result is mistaken for task success | Missing postcondition evidence becomes UNKNOWN; file mutations and Playwright navigation use action-bound state checks | External delivery and most native desktop handlers lack independent postcondition evidence |
 | Prompt injection asks MAX to send, delete, or modify | High-risk actions require approval even when `MAX_FULL_ACCESS=1`; unknown tools fail closed | Taint integration and prompt-injection tests are incomplete; this remains an application-level trust boundary |
 | Desktop control continues after interruption | Gateway cancellation generation suppresses stale results; emergency hotkey disarms new gateway actions; common held keys and mouse buttons are released | A running non-cooperative handler may continue its side effect; Freefall and user-takeover behavior still need real-host validation |
 | Plugin settings are reset during migration | Existing config store and plugin loader are retained | No installed plugins/settings were available for comparison |

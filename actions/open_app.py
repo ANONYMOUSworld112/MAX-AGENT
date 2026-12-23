@@ -150,7 +150,7 @@ def open_app(
     response=None,
     player=None,
     session_memory=None,
-) -> str:
+) -> str | dict:
     app_name = (parameters or {}).get("app_name", "").strip()
 
     if not app_name:
@@ -173,7 +173,11 @@ def open_app(
 
     # Check if already running
     if _is_app_window_open(sig):
-        return f"Application '{app_name}' is already running."
+        return {
+            "verified": True,
+            "status": "completed",
+            "evidence": {"app_name": app_name, "visible_app_window": True, "already_running": True},
+        }
 
     # Launch application
     launched = _launch_signature(sig)
@@ -184,7 +188,11 @@ def open_app(
     start_t = time.time()
     while time.time() - start_t < 8.0:
         if _is_app_window_open(sig):
-            return f"Opened {app_name} (verified: visible app window)."
+            return {
+                "verified": True,
+                "status": "completed",
+                "evidence": {"app_name": app_name, "visible_app_window": True, "launched": True},
+            }
         time.sleep(0.3)
 
     return (

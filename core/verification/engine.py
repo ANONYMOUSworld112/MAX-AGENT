@@ -19,6 +19,7 @@ from __future__ import annotations
 import enum
 import logging
 import time
+from pathlib import Path
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Union
 
@@ -181,30 +182,7 @@ class VerificationEngine:
         params = request.parameters or {}
         action = request.action.lower()
 
-        # 1. Check for explicit verification spec in request parameters
-        if "verify_file" in params:
-            file_path = params["verify_file"]
-            if "verify_content" in params:
-                return self.file_verifier.verify_file_content(file_path, params["verify_content"])
-            return self.file_verifier.verify_files_exist([file_path])
-
-        if "verify_process" in params:
-            proc_name = params["verify_process"]
-            timeout = float(params.get("verify_timeout", 2.0))
-            return poll_until(
-                lambda: self.process_verifier.verify_process_running(proc_name),
-                timeout=timeout,
-            )
-
-        if "verify_window" in params:
-            win_title = params["verify_window"]
-            timeout = float(params.get("verify_timeout", 2.0))
-            return poll_until(
-                lambda: self.window_verifier.verify_window_open(win_title),
-                timeout=timeout,
-            )
-
-        # 2. If output already contains verification details from adapter/handler
+        # 1. Explicit structured evidence from an action handler.
         if isinstance(output, dict):
             if output.get("verified") is True:
                 return VerificationReport(
@@ -227,16 +205,37 @@ class VerificationEngine:
                     errors=[str(output.get("error"))],
                 )
 
-        # 3. If the request explicitly requested verification
+        # 2. Verify file-controller mutations against the actual requested
+        # target. Arbitrary verify_file/process/window fields supplied by a
+        # model are deliberately ignored: they can point at unrelated state.
+        if action == "file_controller":
+            report = self._verify_file_controller(params)
+            if report is not None:
+                return report
+
+        if action == "browser_control" and isinstance(output, dict):
+            if str(params.get("action", "")).lower() in {"go_to", "new_tab"}:
+                current_url = output.get("current_url")
+                expected_url = params.get("url")
+                if (output.get("evidence_source") == "playwright_page_url"
+                        and isinstance(current_url, str) and isinstance(expected_url, str)):
+                    from core.verification.url_verifier import URLVerifier
+                    expected_host = _url_host(expected_url)
+                    if expected_host:
+                        return URLVerifier().verify_url_domain(current_url, expected_host)
+
+        # 3. Verify command-style launch against the process name the action
+        # itself requested, never a separate model-provided verify_process.
+        if action == "launch_app":
+            app_name = params.get("app_name") or params.get("name")
+            if app_name:
+                return poll_until(
+                    lambda: self.process_verifier.verify_process_running(str(app_name)),
+                    timeout=float(params.get("verify_timeout", 2.0)),
+                )
+
+        # 4. Explicit verification for legacy actions remains action-bound.
         if params.get("verify") is True:
-            if action in ("launch_app", "open_app"):
-                app_name = params.get("app_name") or params.get("name")
-                if app_name:
-                    timeout = float(params.get("verify_timeout", 2.0))
-                    return poll_until(
-                        lambda: self.process_verifier.verify_process_running(app_name),
-                        timeout=timeout,
-                    )
             if action in ("file_write", "create_file", "write_file"):
                 path = params.get("path") or params.get("file_path")
                 if path:
@@ -260,3 +259,70 @@ class VerificationEngine:
             level=VerificationLevel.L0_EXECUTION,
             details={"action": request.action, "status": "handler_returned_without_postcondition_evidence"},
         )
+
+    def _verify_file_controller(self, params: dict[str, Any]) -> VerificationReport | None:
+        """Check supported file mutations when their exact target is known."""
+        operation = str(params.get("action", "")).strip().lower()
+        raw_path = params.get("path")
+        if not isinstance(raw_path, str) or not raw_path.strip():
+            return None
+        base = Path(raw_path).expanduser()
+        if not base.is_absolute():
+            # The file controller supports user-facing aliases such as
+            # "desktop" and "documents". Resolve those using its own path
+            # helper so verification checks the same target as execution.
+            try:
+                from actions.file_controller import _resolve_path
+                base = _resolve_path(raw_path)
+            except Exception:
+                return None
+        name = params.get("name")
+        target = base / name if isinstance(name, str) and name else base
+
+        if operation == "create_folder":
+            return self.file_verifier.verify_path_exists(str(target))
+        if operation in {"create_file", "write"}:
+            content = params.get("content")
+            if not isinstance(content, str):
+                return self.file_verifier.verify_path_exists(str(target))
+            return self.file_verifier.verify_file_content(str(target), content)
+        if operation == "delete":
+            return self.file_verifier.verify_file_absent(str(target))
+        if operation == "copy" or operation == "move":
+            raw_destination = params.get("destination")
+            if not isinstance(raw_destination, str) or not raw_destination.strip():
+                return None
+            destination = Path(raw_destination).expanduser()
+            if not destination.is_absolute():
+                try:
+                    from actions.file_controller import _resolve_path
+                    destination = _resolve_path(raw_destination)
+                except Exception:
+                    return None
+            target_destination = destination / target.name if destination.is_dir() else destination
+            dest_report = self.file_verifier.verify_path_exists(str(target_destination))
+            if operation == "copy" or dest_report.outcome != VerificationOutcome.SUCCESS:
+                return dest_report
+            return self.evaluate([
+                dest_report,
+                self.file_verifier.verify_file_absent(str(target)),
+            ])
+        if operation == "rename":
+            new_name = params.get("new_name")
+            if not isinstance(new_name, str) or not new_name:
+                return None
+            return self.evaluate([
+                self.file_verifier.verify_path_exists(str(target.parent / new_name)),
+                self.file_verifier.verify_file_absent(str(target)),
+            ])
+        return None
+
+
+def _url_host(value: str) -> str | None:
+    from urllib.parse import urlparse
+
+    candidate = value.strip()
+    if not candidate:
+        return None
+    parsed = urlparse(candidate if "://" in candidate else f"https://{candidate}")
+    return parsed.hostname.lower() if parsed.hostname else None

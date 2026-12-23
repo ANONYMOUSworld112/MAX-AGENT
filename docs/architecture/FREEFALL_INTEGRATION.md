@@ -23,7 +23,7 @@ The upstream Windows runtime owns capture, input injection, mode controls, cance
 
 ## Known integration boundary
 
-Freefall's observe response contains a JPEG, but the current MAX adapter has no validated privacy-mask metadata or image-delivery handshake. MAX therefore does not forward that frame to Gemini yet. Native image delivery remains blocked until the frame privacy and freshness contract is established and tested; text-only tool output is preserved meanwhile.
+Freefall's observe response contains a JPEG, but the owner-control result does not report a capture timestamp or a privacy-mask/exclusion state. The pinned server refuses observe while it knows frames are being held, but MAX cannot independently validate the underlying privacy and freshness contract. MAX omits JPEG bytes from plain-text tool output and does not forward the frame to Gemini yet. Native image delivery remains blocked until frame privacy and freshness can be established and tested; text-only state and sequence data remain available meanwhile.
 
 ## Upstream references
 

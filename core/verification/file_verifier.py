@@ -31,6 +31,27 @@ class FileVerifier:
             errors=[f"File existence verification failed: {recon.details}"],
         )
 
+    def verify_path_exists(self, file_path: str) -> VerificationReport:
+        """Verify presence without assuming the target must be non-empty."""
+        try:
+            exists = Path(file_path).exists()
+        except OSError as exc:
+            return VerificationReport(
+                outcome=VerificationOutcome.UNKNOWN,
+                details={"file_path": file_path, "error": str(exc)},
+                errors=[str(exc)],
+            )
+        if exists:
+            return VerificationReport(
+                outcome=VerificationOutcome.SUCCESS,
+                details={"file_path": file_path, "exists": True},
+            )
+        return VerificationReport(
+            outcome=VerificationOutcome.FAILURE,
+            details={"file_path": file_path, "exists": False},
+            errors=[f"Path '{file_path}' does not exist."],
+        )
+
     def verify_file_content(self, file_path: str, expected_snippet: str) -> VerificationReport:
         """Verifies that file contains expected snippet."""
         if not os.path.exists(file_path):
@@ -58,6 +79,27 @@ class FileVerifier:
                 details={"file_path": file_path, "error": str(exc)},
                 errors=[str(exc)],
             )
+
+    def verify_file_absent(self, file_path: str) -> VerificationReport:
+        """Verify a requested deletion by checking that its target is gone."""
+        try:
+            exists = Path(file_path).exists()
+        except OSError as exc:
+            return VerificationReport(
+                outcome=VerificationOutcome.UNKNOWN,
+                details={"file_path": file_path, "error": str(exc)},
+                errors=[str(exc)],
+            )
+        if exists:
+            return VerificationReport(
+                outcome=VerificationOutcome.FAILURE,
+                details={"file_path": file_path, "exists": True},
+                errors=[f"File '{file_path}' still exists."],
+            )
+        return VerificationReport(
+            outcome=VerificationOutcome.SUCCESS,
+            details={"file_path": file_path, "exists": False},
+        )
 
     def verify(self, file_path: str | Path, expected_content: Optional[str] = None) -> VerificationReport:
         """Unified verify entry point for existence or content match."""

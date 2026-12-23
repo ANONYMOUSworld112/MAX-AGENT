@@ -13,8 +13,10 @@ class URLVerifier:
     def verify_url_domain(self, current_url: str, expected_domain: str) -> VerificationReport:
         """Verifies if current_url belongs to the expected domain."""
         parsed = urlparse(current_url)
-        domain = parsed.netloc.lower()
-        if expected_domain.lower() in domain:
+        domain = (parsed.hostname or "").lower()
+        expected = expected_domain.lower().strip().rstrip(".")
+        if (parsed.scheme.lower() in {"http", "https"} and expected
+                and (domain == expected or domain.endswith("." + expected))):
             return VerificationReport(
                 outcome=VerificationOutcome.SUCCESS,
                 details={"current_url": current_url, "domain": domain, "matched": True},

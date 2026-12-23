@@ -26,6 +26,8 @@ Gateway audit events sanitize arguments, risk, trust, decision reason, status, d
 
 An exception-free handler return does not prove a side effect's postcondition. `core/verification/engine.py` returns `UNKNOWN` unless the handler supplies explicit verified evidence, the request supplies a verifiable postcondition, or an action-specific verifier confirms the result.
 
+File-controller create/write/delete/copy/move/rename actions are checked against their exact resolved path and content or existence state. `open_app` returns structured evidence only after its visible-window check succeeds. Playwright navigation carries the resulting `page.url` as structured evidence and is checked against the requested domain. Model-provided generic `verify_file`, `verify_process`, and `verify_window` fields cannot verify an unrelated action. External message delivery and most native desktop mutations remain `UNKNOWN` unless a backend returns structured evidence.
+
 ## Remaining work
 
 - Desktop actions still need specific preconditions, postconditions, cooperative cancellation hooks, and user-takeover detection. Common key and mouse releases are attempted on stop.

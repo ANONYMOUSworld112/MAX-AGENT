@@ -1020,6 +1020,13 @@ def browser_control(
                 result = f"Browser action '{action}' timed out (60s)."
             except Exception as e:
                 result = f"Browser error ({action}): {e}"
+            if action in ("go_to", "new_tab") and isinstance(result, str) and result.startswith("Opened: "):
+                # This value is read from Playwright's resulting page.url,
+                # giving the gateway independent postcondition evidence.
+                result = {
+                    "current_url": result.removeprefix("Opened: ").strip(),
+                    "evidence_source": "playwright_page_url",
+                }
             _log(player, result)
             return result
 
