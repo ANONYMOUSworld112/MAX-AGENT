@@ -4321,7 +4321,9 @@ class MainWindow(QMainWindow):
         self._style_mute_btn()
         row.addWidget(self._mute_btn)
 
-        self._interrupt_btn = self._composer_button("■", "Stop current response (Esc)")
+        self._interrupt_btn = self._composer_button(
+            "■", "Stop response, cancel queued actions, and stop Freefall (Esc)"
+        )
         self._interrupt_btn.clicked.connect(self._do_interrupt)
         row.addWidget(self._interrupt_btn)
 

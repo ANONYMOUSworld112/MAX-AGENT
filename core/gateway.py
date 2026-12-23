@@ -167,6 +167,7 @@ class ExecutionGateway:
         self._handlers: dict[str, ActionHandler] = {}
         self._confirmations = ConfirmationTracker()
         self._executor = ThreadPoolExecutor(max_workers=max_workers)
+        self._pending_futures: set[Any] = set()
         self._default_timeout = default_timeout
         self.full_access = full_access_enabled() if full_access is None else full_access
         self._lock = threading.Lock()
@@ -192,6 +193,12 @@ class ExecutionGateway:
     def confirm(self, request_id: str) -> None:
         """Grant confirmation for a pending request."""
         self._confirmations.grant(request_id)
+
+    def cancel_pending(self) -> int:
+        """Cancel submitted actions that have not started in the worker pool."""
+        with self._lock:
+            futures = tuple(self._pending_futures)
+        return sum(1 for future in futures if future.cancel())
 
     def execute(self, request: ActionRequest) -> ActionResult:
         """
@@ -244,7 +251,13 @@ class ExecutionGateway:
 
         try:
             future = self._executor.submit(handler, action, request.parameters)
-            output = future.result(timeout=timeout)
+            with self._lock:
+                self._pending_futures.add(future)
+            try:
+                output = future.result(timeout=timeout)
+            finally:
+                with self._lock:
+                    self._pending_futures.discard(future)
             duration_ms = (time.monotonic() - start_time) * 1000
 
             with self._lock:

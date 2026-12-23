@@ -10,7 +10,6 @@ import logging
 import os
 import re
 import socket
-import threading
 from pathlib import Path
 from typing import Any, Callable
 
@@ -76,9 +75,8 @@ class FreefallControlClient:
             raise ValueError("FREEFALL_PORT must be between 1 and 65535")
         self.platform_name = platform_name or os.name
         self.timeout = timeout or float(os.environ.get("FREEFALL_CTL_TIMEOUT", "120"))
-        self._lock = threading.Lock()
 
-    def _exchange(self, request: dict[str, Any]) -> dict[str, Any]:
+    def _exchange(self, request: dict[str, Any], *, timeout: float | None = None) -> dict[str, Any]:
         """Send one JSON-line request over Freefall's local control channel."""
         if self.platform_name == "nt":
             path = self.home / ".freefall" / f"control-{self.port}.json"
@@ -104,25 +102,26 @@ class FreefallControlClient:
         if len(wire) > MAX_REPLY_BYTES:
             raise ValueError("Freefall request exceeds the local protocol size limit")
 
-        with self._lock:
-            with socket.socket(family, socket.SOCK_STREAM) as connection:
-                connection.settimeout(self.timeout)
-                connection.connect(address)
-                connection.sendall(wire)
-                chunks: list[bytes] = []
-                size = 0
-                while True:
-                    chunk = connection.recv(min(65536, MAX_REPLY_BYTES - size + 1))
-                    if not chunk:
-                        break
-                    line_end = chunk.find(b"\n")
-                    data = chunk[:line_end] if line_end >= 0 else chunk
-                    chunks.append(data)
-                    size += len(data)
-                    if size > MAX_REPLY_BYTES:
-                        raise ValueError("Freefall reply exceeds the local protocol size limit")
-                    if line_end >= 0:
-                        break
+        # Do not serialize separate control calls: the emergency `stop` request
+        # must be able to reach Freefall while another operation is in flight.
+        with socket.socket(family, socket.SOCK_STREAM) as connection:
+            connection.settimeout(self.timeout if timeout is None else timeout)
+            connection.connect(address)
+            connection.sendall(wire)
+            chunks: list[bytes] = []
+            size = 0
+            while True:
+                chunk = connection.recv(min(65536, MAX_REPLY_BYTES - size + 1))
+                if not chunk:
+                    break
+                line_end = chunk.find(b"\n")
+                data = chunk[:line_end] if line_end >= 0 else chunk
+                chunks.append(data)
+                size += len(data)
+                if size > MAX_REPLY_BYTES:
+                    raise ValueError("Freefall reply exceeds the local protocol size limit")
+                if line_end >= 0:
+                    break
 
         try:
             response = json.loads(b"".join(chunks).decode("utf-8"))
@@ -136,8 +135,8 @@ class FreefallControlClient:
             raise RuntimeError(str(response["error"]))
         return response
 
-    def call(self, operation: str, **arguments: Any) -> Any:
-        response = self._exchange({"op": operation, **arguments})
+    def call(self, operation: str, *, timeout: float | None = None, **arguments: Any) -> Any:
+        response = self._exchange({"op": operation, **arguments}, timeout=timeout)
         return response.get("value", response)
 
 

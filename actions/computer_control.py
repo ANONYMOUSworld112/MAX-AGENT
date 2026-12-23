@@ -388,7 +388,8 @@ def _screen_find(description: str) -> tuple[int, int] | None:
         prompt = (
             f"This is a screenshot of a {w}×{h} pixel screen. "
             f"Locate the UI element described as: '{description}'. "
-            f"Reply with ONLY the center coordinates as: x,y "
+            "If it is ambiguous or not clearly visible, reply NOT_FOUND. "
+            f"Reply with ONLY its center coordinates as x,y, within 0..{w - 1},0..{h - 1}. "
             f"If the element is not visible, reply: NOT_FOUND"
         )
 
@@ -406,7 +407,9 @@ def _screen_find(description: str) -> tuple[int, int] | None:
 
         match = re.search(r"(\d+)\s*,\s*(\d+)", text)
         if match:
-            return int(match.group(1)), int(match.group(2))
+            x, y = int(match.group(1)), int(match.group(2))
+            if 0 <= x < w and 0 <= y < h:
+                return x, y
 
     except Exception as e:
         print(f"[ComputerControl] ⚠️ screen_find failed: {e}")
@@ -433,7 +436,7 @@ def computer_control(
       amount        : scroll amount (default: 3)
       seconds       : wait duration
       title         : window title fragment for focus_window
-      description   : natural-language element description for screen_find/click
+      description   : visible target field description for type/screen_find/click
       type          : data type for random_data
       field         : memory field name for user_data
       clear_first   : bool, clear field before typing (default: true)
@@ -476,7 +479,16 @@ def computer_control(
     try:
 
         if action == "type":
-            return _type(params.get("text", ""))
+            text = params.get("text", "")
+            target = str(params.get("description", "") or "").strip()
+            if target:
+                coords = _screen_find(target)
+                if coords is None:
+                    return f"Target field not found; nothing was typed: {target}"
+                _click(*coords)
+                time.sleep(0.12)
+                return _type(text)
+            return _type(text)
 
         if action == "smart_type":
             return _smart_type(
@@ -575,7 +587,7 @@ def computer_control(
 # ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
 TOOL = {
     "name": "computer_control",
-    "description": "Direct computer control. For user requests to type or write text on screen, use type to enter at the caret with keyboard input. Use smart_type only when the user asks to replace the focused field. Both send keyboard input and never use the clipboard. Use paste only when the user explicitly asks to paste.",
+    "description": "Direct computer control. For typing into a named visible field, use type with description set to that field; MAX finds and clicks it before typing and returns without typing if it cannot find the field. Use type without description only when the existing caret is clearly the target. Use smart_type only when asked to replace the focused field. Use paste only when the user explicitly asks to paste.",
     "parameters": {
         "type": "OBJECT",
         "properties": {
@@ -621,7 +633,7 @@ TOOL = {
             },
             "description": {
                 "type": "STRING",
-                "description": "Element description for screen_find/screen_click"
+                "description": "For type, the visible field to locate and click first (for example, 'terminal command line'). For screen_find/screen_click, the target element description."
             },
             "type": {
                 "type": "STRING",

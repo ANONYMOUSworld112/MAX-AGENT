@@ -5,11 +5,11 @@ import os
 
 
 def full_access_enabled() -> bool:
-    """Return whether MAX should execute allowed actions without prompts.
+    """Return whether the user explicitly enabled prompt-free execution.
 
-    Full access is enabled by default. Set ``MAX_FULL_ACCESS=0`` (or ``false``/
-    ``no``/``off``) before starting MAX to restore confirmation prompts.
+    Full access is disabled by default. Set ``MAX_FULL_ACCESS=1`` (or ``true``/
+    ``yes``/``on``) before starting MAX to skip confirmations for allowed actions.
     Explicit prohibitions in the policy engine remain in force.
     """
-    value = os.environ.get("MAX_FULL_ACCESS", "true").strip().lower()
-    return value not in {"0", "false", "no", "off"}
+    value = os.environ.get("MAX_FULL_ACCESS", "false").strip().lower()
+    return value in {"1", "true", "yes", "on"}

@@ -297,7 +297,7 @@ TOOL_DECLARATIONS = [
         "description": (
             "Save an important personal fact about the user to long-term memory. "
             "Call this only when the user explicitly asks MAX to remember the fact. "
-            "In default full-access mode, this saves immediately after the user explicitly asks. "
+            "With MAX_FULL_ACCESS=1, this saves immediately after the user explicitly asks. "
             "Do NOT call for: weather, reminders, searches, or one-time commands. "
             "Values must be in English regardless of the conversation language."
         ),
@@ -444,6 +444,7 @@ class MaxLive:
         self._vision_last_time     = 0.0     # monotonic time of last screen_process call (cooldown guard)
         self._vision_busy          = False   # True while a vision capture/inject cycle is in flight
         self._interrupted          = False   # True while draining audio after user interrupt
+        self._active_tool_task: asyncio.Task | None = None
         self._current_speech_text: str = ""    # Live transcript of what MAX is currently speaking
         self._last_completed_speech: str = ""  # Last completed turn spoken by MAX
         self._pending_text_commands: list[str] = []
@@ -891,8 +892,15 @@ class MaxLive:
             self.ui.set_state("LISTENING")
 
     def interrupt(self) -> None:
-        """stop MAX mid-speech: drain queued audio and open mic immediately."""
+        """Interrupt speech and cancel active or queued assistant work."""
         self._interrupted = True
+        self._pending_text_commands.clear()
+        confirm_gate.resolve(False)
+        gateway = getattr(self, "_execution_gateway", None)
+        if gateway is not None:
+            cancelled = gateway.cancel_pending()
+            if cancelled:
+                self.ui.write_log(f"SYS: Cancelled {cancelled} queued action(s).")
         q = self.audio_in_queue
         if q:
             drained = 0
@@ -905,9 +913,47 @@ class MaxLive:
             if drained:
                 print(f"[MAX] ✋ Interrupted — {drained} audio chunks discarded")
         self.set_speaking(False)
+        loop = self._loop
+        if loop and not loop.is_closed():
+            loop.call_soon_threadsafe(self._interrupt_on_loop)
+        self.ui.write_log("SYS: Stopping current response and active task...")
+
+    def _interrupt_on_loop(self) -> None:
+        """Send the Live interruption and stop Freefall without blocking Qt."""
         if self._turn_done_event:
             self._turn_done_event.clear()
-        self.ui.write_log("SYS: Interrupted — listening...")
+        active = self._active_tool_task
+        if active is not None and not active.done():
+            active.cancel()
+
+        async def stop_live_response() -> None:
+            session = self.session
+            if session is not None:
+                try:
+                    # Gemini Live treats activity start as a barge-in signal.
+                    await session.send_realtime_input(activity_start=types.ActivityStart())
+                    await asyncio.sleep(0.03)
+                    await session.send_realtime_input(activity_end=types.ActivityEnd())
+                except Exception as exc:
+                    self.ui.write_log(f"SYS: Live interruption signal failed: {exc}")
+
+        async def stop_freefall() -> None:
+            adapter = getattr(self, "_freefall_adapter", None)
+            if adapter is not None:
+                try:
+                    # The local control client no longer serializes requests,
+                    # so stop can reach Freefall while another call is pending.
+                    await asyncio.get_running_loop().run_in_executor(
+                        None, lambda: adapter.client.call("stop", timeout=2.0),
+                    )
+                except Exception as exc:
+                    self.ui.write_log(f"SYS: Freefall stop unavailable: {exc}")
+
+        async def stop_everything() -> None:
+            await asyncio.gather(stop_live_response(), stop_freefall())
+            self.ui.write_log("SYS: Assistant work interrupted.")
+
+        asyncio.create_task(stop_everything())
 
     def drain_audio(self) -> int:
         """Drain queued audio playback chunks so speech cuts off immediately without breaking the next turn."""
@@ -1207,6 +1253,11 @@ class MaxLive:
 
                     if response.server_content:
                         sc = response.server_content
+                        if getattr(sc, "interrupted", False):
+                            self._interrupted = False
+                            self._current_speech_text = ""
+                            out_buf = []
+                            self.drain_audio()
                         usage = getattr(sc, "usage_metadata", None) or getattr(response, "usage_metadata", None)
                         if usage:
                             input_count = (getattr(usage, "prompt_token_count", 0)
@@ -1233,6 +1284,10 @@ class MaxLive:
                         if sc.input_transcription and sc.input_transcription.text:
                             txt = _clean_transcript(sc.input_transcription.text)
                             if txt:
+                                if self._interrupted:
+                                    self._interrupted = False
+                                    out_buf = []
+                                    self._current_speech_text = ""
                                 in_buf.append(txt)
                                 self._last_user_speech = time.monotonic()
 
@@ -1309,12 +1364,27 @@ class MaxLive:
                     if response.tool_call:
                         fn_responses = []
                         for fc in response.tool_call.function_calls:
+                            if self._interrupted:
+                                break
                             print(f"[MAX] 📞 {fc.name}")
-                            fr = await self._execute_tool(fc)
+                            tool_task = asyncio.create_task(self._execute_tool(fc))
+                            self._active_tool_task = tool_task
+                            try:
+                                fr = await tool_task
+                            except asyncio.CancelledError:
+                                if not self._interrupted:
+                                    raise
+                                break
+                            finally:
+                                if self._active_tool_task is tool_task:
+                                    self._active_tool_task = None
+                            if self._interrupted:
+                                break
                             fn_responses.append(fr)
-                        await self.session.send_tool_response(
-                            function_responses=fn_responses
-                        )
+                        if fn_responses and not self._interrupted:
+                            await self.session.send_tool_response(
+                                function_responses=fn_responses
+                            )
         except Exception as e:
             print(f"[MAX] ❌ Recv: {e}")
             traceback.print_exc()
