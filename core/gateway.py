@@ -102,6 +102,21 @@ class ActionCancelledError(ExecutionGatewayError):
     pass
 
 
+_ACTION_CONTEXT = threading.local()
+
+
+def action_cancelled() -> bool:
+    """Return whether the currently executing gateway handler was cancelled."""
+    token = getattr(_ACTION_CONTEXT, "cancel_event", None)
+    return bool(token and token.is_set())
+
+
+def raise_if_action_cancelled() -> None:
+    """Cooperative cancellation point for handlers with safe interruption points."""
+    if action_cancelled():
+        raise ActionCancelledError("Action cancelled by Stop")
+
+
 # ---------------------------------------------------------------------------
 # Confirmation State Tracker
 # ---------------------------------------------------------------------------
@@ -175,6 +190,7 @@ class ExecutionGateway:
         self._confirmations = ConfirmationTracker()
         self._executor = ThreadPoolExecutor(max_workers=max_workers)
         self._pending_futures: set[Any] = set()
+        self._running_cancel_events: set[threading.Event] = set()
         self._cancel_generation = 0
         self._default_timeout = default_timeout
         self.full_access = full_access_enabled() if full_access is None else full_access
@@ -207,6 +223,9 @@ class ExecutionGateway:
         with self._lock:
             self._cancel_generation += 1
             futures = tuple(self._pending_futures)
+            running_tokens = tuple(self._running_cancel_events)
+        for token in running_tokens:
+            token.set()
         return sum(1 for future in futures if future.cancel())
 
     def execute(self, request: ActionRequest) -> ActionResult:
@@ -269,10 +288,18 @@ class ExecutionGateway:
 
         try:
             def run_handler() -> dict[str, Any]:
+                token = threading.Event()
                 with self._lock:
                     if cancel_generation != self._cancel_generation:
                         raise ActionCancelledError("Action cancelled before it started")
-                return handler(action, request.parameters)
+                    self._running_cancel_events.add(token)
+                _ACTION_CONTEXT.cancel_event = token
+                try:
+                    return handler(action, request.parameters)
+                finally:
+                    _ACTION_CONTEXT.cancel_event = None
+                    with self._lock:
+                        self._running_cancel_events.discard(token)
 
             future = self._executor.submit(run_handler)
             with self._lock:

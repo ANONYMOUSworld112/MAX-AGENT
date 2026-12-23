@@ -5,7 +5,12 @@ import pytest
 
 from core.contracts import ActionRequest, ActionStatus, ChannelTrust, RiskLevel, VerificationOutcome
 from core.events import AuditWriter
-from core.gateway import ConfirmationRequiredError, ExecutionGateway, PolicyRejectionError
+from core.gateway import (
+    ConfirmationRequiredError,
+    ExecutionGateway,
+    PolicyRejectionError,
+    action_cancelled,
+)
 
 
 def test_gateway_audit_redacts_sensitive_parameters():
@@ -156,4 +161,31 @@ def test_emergency_stop_blocks_new_gateway_actions(monkeypatch):
 
     with pytest.raises(PolicyRejectionError, match="Emergency stop is engaged"):
         gateway.execute(request)
+    gateway.shutdown()
+
+
+def test_gateway_cancellation_token_reaches_running_handler():
+    entered = threading.Event()
+    gateway = ExecutionGateway(max_workers=1)
+    gateway.register_action_risk("cooperative_action", RiskLevel.LOW)
+
+    def cooperative_handler(_name, _params):
+        entered.set()
+        while not action_cancelled():
+            time.sleep(0.005)
+        return {"verified": True}
+
+    gateway.register_handler("cooperative_action", cooperative_handler)
+    results = []
+    request = ActionRequest(action="cooperative_action", risk_level=RiskLevel.LOW,
+                            channel_trust=ChannelTrust.TRUSTED)
+    worker = threading.Thread(target=lambda: results.append(gateway.execute(request)))
+    worker.start()
+
+    assert entered.wait(1)
+    gateway.cancel_pending()
+    worker.join(1)
+
+    assert not worker.is_alive()
+    assert results and results[0].status is ActionStatus.CANCELLED
     gateway.shutdown()

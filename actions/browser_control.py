@@ -8,6 +8,7 @@ import platform
 import shutil
 import subprocess
 import threading
+import time
 import webbrowser
 from pathlib import Path
 from typing import Optional
@@ -506,7 +507,20 @@ class _BrowserSession:
         if not self._loop:
             raise RuntimeError(f"Session for '{self.browser_name}' not started.")
         future = asyncio.run_coroutine_threadsafe(coro, self._loop)
-        return future.result(timeout=timeout)
+        deadline = time.monotonic() + timeout
+        while True:
+            from core.gateway import action_cancelled
+            if action_cancelled():
+                future.cancel()
+                raise concurrent.futures.CancelledError("Browser action cancelled by Stop")
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                future.cancel()
+                raise concurrent.futures.TimeoutError()
+            try:
+                return future.result(timeout=min(0.1, remaining))
+            except concurrent.futures.TimeoutError:
+                continue
 
     def close(self):
         if self._loop:

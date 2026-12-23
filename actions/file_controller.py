@@ -20,6 +20,11 @@ _OS = platform.system()  # "Windows" | "Darwin" | "Linux"
 _UNDO_CONTENT_LIMIT = 1_000_000
 
 
+def _check_action_cancelled() -> None:
+    from core.gateway import raise_if_action_cancelled
+    raise_if_action_cancelled()
+
+
 def _undo_move(src: Path, dst: Path):
     """Reverse of a move: put it back where it came from."""
     def _fn():
@@ -451,6 +456,7 @@ def find_files(name: str = "", extension: str = "",
         max_dirs   = 500  # performance + safety limit
 
         for item in search_path.rglob("*"):
+            _check_action_cancelled()
             if item.is_dir():
                 dir_count += 1
                 if dir_count > max_dirs:
@@ -543,6 +549,7 @@ def organize_desktop() -> str:
 
     try:
         for item in desktop.iterdir():
+            _check_action_cancelled()
             # Leave folders, hidden files and organize-folders untouched
             if item.is_dir() or item.name.startswith("."):
                 continue

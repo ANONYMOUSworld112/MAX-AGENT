@@ -6,7 +6,7 @@ The suite covers gateway policy, audit redaction, action/plugin adapters, direct
 
 Latest local validation:
 
-- `py -m pytest -q` — 36 passed.
+- `py -m pytest -q` — 38 passed.
 - `py -m compileall -q core actions main.py` — passed.
 - `git diff --check`.
 
@@ -18,7 +18,7 @@ These are unit and syntax results. No live Freefall runtime, held-input desktop 
 2. Action/plugin compatibility tests for discovery, enable flags, settings persistence, callbacks, and exception behavior.
 3. Direct Freefall control tests for endpoint validation, owner-token submission, malformed frames, timeout, disconnect, and response limits.
 4. Gateway tests proving desktop calls pass policy, unknown actions fail closed, model-supplied unrelated verification targets are ignored, and verified status requires evidence.
-5. Desktop fake-backend tests for capture, accessibility, input, cancellation, key release, and user takeover.
+5. Desktop fake-backend tests for capture, accessibility, input, cooperative cancellation, key release, and user takeover.
 6. Playwright fixture tests for semantic locators, ambiguous targets, malicious page instructions, and download containment.
 7. Gemini Live mock tests for tool lifecycle, session resume, audio reconnect, barge-in, and invalid configuration.
 8. Windows real-host tests for the Freefall app/brain, capture, desktop control, interrupt, kill switch, and upgrade/rollback.
