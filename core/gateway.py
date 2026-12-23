@@ -215,8 +215,9 @@ class ExecutionGateway:
         """
         start_time = time.monotonic()
         if self.full_access:
-            # Treat MAX's local full-access mode as owner-authorized input. The
-            # policy still rejects actions explicitly marked PROHIBITED.
+            # Full access is a convenience for routine actions only. The
+            # action's actual risk is resolved below; high/critical actions
+            # retain their approval gate even when this switch is enabled.
             request = replace(request, channel_trust=ChannelTrust.TRUSTED)
         action = request.action
 
@@ -239,7 +240,7 @@ class ExecutionGateway:
         # Step 4: Check confirmation requirement
         if decision.confirmation in (ConfirmationType.HUD_BUTTON, ConfirmationType.TYPED_PHRASE):
             if not self._confirmations.consume(request.id):
-                if self.full_access:
+                if self.full_access and decision.risk_level in (RiskLevel.LOW, RiskLevel.MEDIUM):
                     self._emit_event("action.auto_approved", request, reason=decision.reason)
                 else:
                     self._emit_event("action.confirmation_required", request, reason=decision.reason)

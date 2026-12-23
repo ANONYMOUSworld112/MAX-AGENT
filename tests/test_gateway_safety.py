@@ -2,7 +2,7 @@ import pytest
 
 from core.contracts import ActionRequest, ChannelTrust, RiskLevel, VerificationOutcome
 from core.events import AuditWriter
-from core.gateway import ExecutionGateway, PolicyRejectionError
+from core.gateway import ConfirmationRequiredError, ExecutionGateway, PolicyRejectionError
 
 
 def test_gateway_audit_redacts_sensitive_parameters():
@@ -43,7 +43,7 @@ def test_gateway_does_not_claim_success_without_postcondition_evidence():
 
 
 @pytest.mark.parametrize("risk", [RiskLevel.HIGH, RiskLevel.CRITICAL])
-def test_full_access_executes_allowed_risky_actions_without_confirmation(risk):
+def test_full_access_keeps_high_and_critical_actions_behind_confirmation(risk):
     gateway = ExecutionGateway(full_access=True)
     gateway.register_action_risk("test_action", risk)
     gateway.register_handler("test_action", lambda _name, _params: {"verified": True})
@@ -53,9 +53,21 @@ def test_full_access_executes_allowed_risky_actions_without_confirmation(risk):
         channel_trust=ChannelTrust.SEMI_TRUSTED,
     )
 
-    result = gateway.execute(request)
+    with pytest.raises(ConfirmationRequiredError):
+        gateway.execute(request)
+    gateway.shutdown()
 
-    assert result.success is True
+
+def test_full_access_executes_routine_actions_without_confirmation():
+    gateway = ExecutionGateway(full_access=True)
+    gateway.register_action_risk("test_action", RiskLevel.MEDIUM)
+    gateway.register_handler("test_action", lambda _name, _params: {"verified": True})
+    request = ActionRequest(
+        action="test_action", risk_level=RiskLevel.MEDIUM,
+        channel_trust=ChannelTrust.SEMI_TRUSTED,
+    )
+
+    assert gateway.execute(request).success is True
     gateway.shutdown()
 
 

@@ -1,7 +1,7 @@
 from core import confirm
 
 
-def test_full_access_confirmation_hook_runs_immediately_without_ui(monkeypatch):
+def test_full_access_does_not_skip_irreversible_confirmation(monkeypatch):
     calls = []
     shown = []
     monkeypatch.setenv("MAX_FULL_ACCESS", "true")
@@ -14,9 +14,10 @@ def test_full_access_confirmation_hook_runs_immediately_without_ui(monkeypatch):
         run=lambda: calls.append("ran") or "finished",
     )
 
-    assert result.startswith("[FULL_ACCESS]")
-    assert calls == ["ran"]
-    assert shown == []
+    assert result.startswith("[CONFIRMATION_PENDING]")
+    assert calls == []
+    assert shown == [("Shut down", "Power off now")]
+    confirm.resolve(False)
 
 
 def test_full_access_can_be_disabled_to_restore_hud_confirmation(monkeypatch):

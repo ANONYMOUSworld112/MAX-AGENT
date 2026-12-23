@@ -19,6 +19,7 @@ from core.security.sanitizer import sanitize_data, sanitize_text
 
 logger = logging.getLogger("max.freefall")
 MAX_REPLY_BYTES = 16 << 20
+_SAFE_ADVERTISED_MODES = ("dry-run", "guide")
 _FREEFALL_TOOLS: dict[str, tuple[str, dict[str, Any], RiskLevel]] = {
     "freefall_observe": ("Observe the current Freefall frame and mode.", {
         "type": "OBJECT", "properties": {},
@@ -26,9 +27,9 @@ _FREEFALL_TOOLS: dict[str, tuple[str, dict[str, Any], RiskLevel]] = {
     "freefall_run_task": ("Ask Freefall to plan and run a desktop task. Use its returned task_id to check status.", {
         "type": "OBJECT", "properties": {
             "text": {"type": "STRING"},
-            "mode": {"type": "STRING", "enum": ["dry-run", "background", "drive", "guide"]},
+            "mode": {"type": "STRING", "enum": ["dry-run", "guide"]},
             "provider": {"type": "STRING"}, "decider": {"type": "STRING"},
-        }, "required": ["text"],
+        }, "required": ["text", "mode"],
     }, RiskLevel.HIGH),
     "freefall_task_status": ("Get the current state and outcome of one Freefall task.", {
         "type": "OBJECT", "properties": {"id": {"type": "INTEGER"}}, "required": ["id"],
@@ -58,7 +59,7 @@ _FREEFALL_TOOLS: dict[str, tuple[str, dict[str, Any], RiskLevel]] = {
     }, RiskLevel.LOW),
     "freefall_set_mode": ("Change Freefall's interaction mode while idle.", {
         "type": "OBJECT", "properties": {
-            "mode": {"type": "STRING", "enum": ["dry-run", "background", "drive", "guide"]},
+            "mode": {"type": "STRING", "enum": ["dry-run", "guide"]},
         }, "required": ["mode"],
     }, RiskLevel.HIGH),
 }
@@ -157,6 +158,12 @@ class FreefallGatewayAdapter:
 
     def _call(self, name: str, arguments: dict[str, Any]) -> Any:
         operation = name.removeprefix("freefall_")
+        if operation in {"run_task", "set_mode"}:
+            requested_mode = arguments.get("mode")
+            if requested_mode is not None and requested_mode not in _SAFE_ADVERTISED_MODES:
+                raise ValueError(
+                    f"Freefall mode '{requested_mode}' is not exposed by MAX's verified capability profile"
+                )
         if operation == "point":
             instruction = str(arguments.get("instruction", "")).strip()
             if not instruction:

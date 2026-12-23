@@ -121,6 +121,24 @@ def test_direct_freefall_capabilities_route_through_gateway():
     gateway.shutdown()
 
 
+def test_freefall_advertises_only_verified_safe_modes_and_rejects_others():
+    class FakeClient:
+        timeout = 5.0
+
+        def call(self, operation, **arguments):
+            return {"verified": True, "operation": operation, **arguments}
+
+    gateway = ExecutionGateway(full_access=False)
+    adapter = FreefallGatewayAdapter(FakeClient(), gateway)
+    declarations = {item["name"]: item for item in adapter.declarations()}
+    modes = declarations["freefall_set_mode"]["parameters"]["properties"]["mode"]["enum"]
+
+    assert modes == ["dry-run", "guide"]
+    with pytest.raises(ValueError, match="not exposed by MAX's verified capability profile"):
+        adapter._call("freefall_set_mode", {"mode": "drive"})
+    gateway.shutdown()
+
+
 def test_point_uses_freefalls_validated_act_command():
     class FakeClient:
         calls = []

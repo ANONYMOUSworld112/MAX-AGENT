@@ -104,6 +104,13 @@ def _run_plugin(registry: Any, action: str, arguments: dict[str, Any],
 
 
 def _result_payload(result: Any) -> dict[str, Any]:
+    if isinstance(result, dict):
+        # Keep machine-readable status and verification evidence intact for
+        # the gateway; stringifying here used to turn an explicit verified
+        # result into an unverifiable message.
+        return dict(result)
+    if isinstance(result, (list, tuple)):
+        return {"result": list(result)}
     value = str(result or "")
     if re.match(r"(?is)^\s*(?:tool|action)\b.*\b(?:failed|not available)\b|^\s*Sir, the .* plugin failed\b|^\s*The '.*' plugin is currently disabled\b", value):
         return {"error": value, "result": value}

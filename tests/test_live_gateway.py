@@ -1,7 +1,7 @@
 import pytest
 
 from core.gateway import ExecutionGateway
-from core.live_gateway import LiveGatewayAdapter
+from core.live_gateway import LiveGatewayAdapter, _result_payload
 
 
 class FakeActions:
@@ -21,6 +21,12 @@ class FakePlugins:
 
     def run(self, name, arguments, *, player=None, session_memory=None):
         return "plugin result"
+
+
+def test_result_payload_preserves_structured_verification_evidence():
+    result = {"verified": True, "status": "completed", "evidence": {"exists": True}}
+
+    assert _result_payload(result) == result
 
 
 def test_action_side_effect_waits_for_one_time_hud_approval():

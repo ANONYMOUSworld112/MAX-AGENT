@@ -31,14 +31,14 @@
 | Model connects to an untrusted Freefall endpoint | Windows client only connects to loopback and requires the 64-hex owner token; non-Windows uses the local Unix socket | Endpoint-file ACL and stale endpoint handling need live Windows validation |
 | Secret values enter audit records | Recursive sanitizer runs before gateway audit storage | Legacy logs still need complete redaction review |
 | Tool result is mistaken for task success | Missing postcondition evidence becomes UNKNOWN | Some handlers lack independent postcondition evidence |
-| Prompt injection asks MAX to send, delete, or modify | Gateway approval for connected actions/plugins/Freefall; semi-trusted policy; unknown tools fail closed | Taint integration and prompt-injection tests are incomplete |
+| Prompt injection asks MAX to send, delete, or modify | High-risk actions require approval even when `MAX_FULL_ACCESS=1`; unknown tools fail closed | Taint integration and prompt-injection tests are incomplete; this remains an application-level trust boundary |
 | Desktop control continues after interruption | Existing interrupt and kill-switch infrastructure | Freefall cancellation, input release, and user takeover are not integrated or tested end to end |
 | Plugin settings are reset during migration | Existing config store and plugin loader are retained | No installed plugins/settings were available for comparison |
 
 ## Required next controls
 
 1. Test direct Freefall protocol behavior against a live Windows runtime.
-2. Pass Freefall observation JPEGs to Gemini as native image content.
+2. Define and validate Freefall frame privacy and freshness evidence before passing JPEGs to Gemini as native image content.
 3. Test cancellation, key/mouse release, shutdown cleanup, and user takeover.
 4. Add prompt-injection fixtures for web, screen, and plugin content.
 5. Scan repository history and remaining logging paths without exposing detected values.

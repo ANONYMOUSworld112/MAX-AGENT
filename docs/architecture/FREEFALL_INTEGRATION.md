@@ -4,7 +4,7 @@ MAX now calls Freefall's owner-only local control service directly through [core
 
 ## Runtime path
 
-MAX declares Freefall's observe, task, act, point, decide, stop, and mode operations as native Gemini tools. `FreefallGatewayAdapter` routes every operation through `ExecutionGateway`. Risky operations require MAX confirmation by default. Set `MAX_FULL_ACCESS=1` before launch to skip MAX confirmations for policy-allowed actions. Freefall continues to apply its own mode, consent, command validation, and desktop safety checks.
+MAX declares Freefall's observe, task, act, point, decide, stop, and mode operations as native Gemini tools. `FreefallGatewayAdapter` routes every operation through `ExecutionGateway`. Risky operations require MAX confirmation by default. `MAX_FULL_ACCESS=1` may skip confirmation for routine low- and medium-risk actions, but high-risk and critical actions still require approval. Freefall continues to apply its own mode, consent, command validation, and desktop safety checks.
 
 The direct client uses Freefall's local control endpoint:
 
@@ -13,7 +13,7 @@ The direct client uses Freefall's local control endpoint:
 - The default port is `8765`; `FREEFALL_PORT` and `FREEFALL_CTL_TIMEOUT` may override it.
 - If the owner endpoint is missing, malformed, unauthorized, or unreachable, the capability fails closed. MAX does not fall back to PyAutoGUI or another desktop backend for these Freefall operations.
 
-MAX exposes nine operations: `freefall_observe`, `freefall_run_task`, `freefall_task_status`, `freefall_tasks`, `freefall_act`, `freefall_point`, `freefall_decide`, `freefall_stop`, and `freefall_set_mode`. Completion stays `UNKNOWN` unless MAX receives explicit postcondition evidence.
+MAX exposes nine operations: `freefall_observe`, `freefall_run_task`, `freefall_task_status`, `freefall_tasks`, `freefall_act`, `freefall_point`, `freefall_decide`, `freefall_stop`, and `freefall_set_mode`. Its current mode schema only exposes `dry-run` and `guide`; background and drive are rejected because MAX cannot verify the running client target app and consent through this protocol. Completion stays `UNKNOWN` unless MAX receives explicit postcondition evidence.
 
 ## Runtime requirement
 
@@ -23,7 +23,7 @@ The upstream Windows runtime owns capture, input injection, mode controls, cance
 
 ## Known integration boundary
 
-Freefall's observe response contains a JPEG. MAX currently serializes the direct control response as tool text; native Gemini image-part delivery has not yet been implemented. This limits screen-grounded reasoning through Freefall until a multimodal adapter is added and tested.
+Freefall's observe response contains a JPEG, but the current MAX adapter has no validated privacy-mask metadata or image-delivery handshake. MAX therefore does not forward that frame to Gemini yet. Native image delivery remains blocked until the frame privacy and freshness contract is established and tested; text-only tool output is preserved meanwhile.
 
 ## Upstream references
 

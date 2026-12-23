@@ -89,7 +89,10 @@ def request(key: str, title: str, detail: str, run: Callable[[], str]) -> str:
     rather than reading an English string verbatim."""
     global _pending
 
-    if full_access_enabled():
+    # Irreversible OS controls keep an explicit HUD approval even when
+    # MAX_FULL_ACCESS is enabled. The environment switch never authorizes
+    # shutdown, restart, or network changes on its own.
+    if full_access_enabled() and key not in {"shutdown", "restart", "toggle_wifi"}:
         try:
             result = run() or "Done."
             _log(f"SYS: Full access executed — {title}. {result}")

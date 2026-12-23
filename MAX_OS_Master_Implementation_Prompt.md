@@ -18,7 +18,7 @@ The current architecture includes:
 - `core/freefall_runtime.py` for direct calls to Freefall's owner-only local control API. MAX does not use MCP for this integration.
 - `actions/computer_control.py`, `actions/computer_settings.py`, `actions/desktop.py`, `actions/browser_control.py`, and `actions/screen_processor.py` as separate computer-control paths.
 - `core/verification/` for postcondition checks.
-- A default-secure access setting: MAX prompts for risky actions by default. `MAX_FULL_ACCESS=1` opts into skipping MAX confirmations for policy-allowed actions. Prohibited actions remain blocked.
+- A default-secure access setting: MAX prompts for risky actions by default. `MAX_FULL_ACCESS=1` may skip confirmations for low- and medium-risk actions; high and critical actions still require approval, and prohibited actions remain blocked.
 - Stop handling that interrupts Gemini Live, clears queues and pending approvals, cancels gateway work that has not started, cancels the active tool coroutine, and sends Freefall a concurrent stop request. A running Python handler cannot be forcibly killed without cooperative cancellation support.
 - Targeted typing support: `computer_control` can locate a named visible field and click it before typing; it does nothing when the field cannot be found. Typing at an already-focused caret remains available.
 
