@@ -297,7 +297,7 @@ TOOL_DECLARATIONS = [
         "description": (
             "Save an important personal fact about the user to long-term memory. "
             "Call this only when the user explicitly asks MAX to remember the fact. "
-            "MAX will ask for HUD confirmation before storing personal information. "
+            "In default full-access mode, this saves immediately after the user explicitly asks. "
             "Do NOT call for: weather, reminders, searches, or one-time commands. "
             "Values must be in English regardless of the conversation language."
         ),
@@ -427,6 +427,7 @@ class MaxLive:
         from core.live_gateway import LiveGatewayAdapter
         from core.gateway import ExecutionGateway
         from core.contracts import RiskLevel
+        from core.access_mode import full_access_enabled
 
         self.ui             = ui
         self._asst_name     = "JARVI    S"   # updated each session from config
@@ -510,7 +511,7 @@ class MaxLive:
 
         # Freefall is connected directly through its local owner-only control
         # endpoint; MAX does not start or use an MCP server.
-        self._execution_gateway = ExecutionGateway()
+        self._execution_gateway = ExecutionGateway(full_access=full_access_enabled())
         self._freefall_adapter = FreefallGatewayAdapter(
             FreefallControlClient(),
             self._execution_gateway,

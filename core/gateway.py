@@ -34,12 +34,13 @@ import logging
 import time
 import threading
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Optional
 
 from core.contracts import (
     ActionRequest,
     ActionResult,
+    ChannelTrust,
     ErrorClass,
     RiskLevel,
     VerificationOutcome,
@@ -50,6 +51,7 @@ from core.policy import PolicyEngine, PolicyDecision, ConfirmationType
 from core.events import EventBus, AuditWriter, EventEnvelope
 from core.verification.engine import VerificationEngine
 from core.security.sanitizer import sanitize_data
+from core.access_mode import full_access_enabled
 
 logger = logging.getLogger("max.gateway")
 
@@ -156,6 +158,7 @@ class ExecutionGateway:
         verification_engine: VerificationEngine | None = None,
         max_workers: int = 4,
         default_timeout: float = 30.0,
+        full_access: bool | None = None,
     ):
         self._policy = policy or PolicyEngine()
         self._event_bus = event_bus or EventBus()
@@ -165,6 +168,7 @@ class ExecutionGateway:
         self._confirmations = ConfirmationTracker()
         self._executor = ThreadPoolExecutor(max_workers=max_workers)
         self._default_timeout = default_timeout
+        self.full_access = full_access_enabled() if full_access is None else full_access
         self._lock = threading.Lock()
         self._execution_count = 0
 
@@ -203,6 +207,10 @@ class ExecutionGateway:
           7. Return result
         """
         start_time = time.monotonic()
+        if self.full_access:
+            # Treat MAX's local full-access mode as owner-authorized input. The
+            # policy still rejects actions explicitly marked PROHIBITED.
+            request = replace(request, channel_trust=ChannelTrust.TRUSTED)
         action = request.action
 
         # Step 1: Check handler exists
@@ -224,8 +232,11 @@ class ExecutionGateway:
         # Step 4: Check confirmation requirement
         if decision.confirmation in (ConfirmationType.HUD_BUTTON, ConfirmationType.TYPED_PHRASE):
             if not self._confirmations.consume(request.id):
-                self._emit_event("action.confirmation_required", request, reason=decision.reason)
-                raise ConfirmationRequiredError(decision)
+                if self.full_access:
+                    self._emit_event("action.auto_approved", request, reason=decision.reason)
+                else:
+                    self._emit_event("action.confirmation_required", request, reason=decision.reason)
+                    raise ConfirmationRequiredError(decision)
 
         # Step 5: Execute with timeout
         timeout = min(request.timeout_seconds, decision.max_timeout_seconds)

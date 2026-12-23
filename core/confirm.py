@@ -40,6 +40,8 @@ import time
 from dataclasses import dataclass
 from typing import Callable, Optional
 
+from core.access_mode import full_access_enabled
+
 # A pending confirmation is abandoned after this long. Chosen to outlast a
 # normal "hang on, let me look at the screen" pause without leaving a live
 # shutdown button sitting on the HUD for the rest of the day.
@@ -86,6 +88,15 @@ def request(key: str, title: str, detail: str, run: Callable[[], str]) -> str:
     instruction so the assistant asks the user out loud in their own language,
     rather than reading an English string verbatim."""
     global _pending
+
+    if full_access_enabled():
+        try:
+            result = run() or "Done."
+            _log(f"SYS: Full access executed — {title}. {result}")
+            return f"[FULL_ACCESS] {title}: {result}"
+        except Exception as exc:
+            _log(f"ERR: Full access failed — {title}: {exc}")
+            return f"Full access execution failed for '{title}': {exc}"
 
     if _show_cb is None:
         # No interface bound (headless, or a very early call). Refuse rather

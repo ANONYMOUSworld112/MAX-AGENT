@@ -4,7 +4,7 @@ MAX now calls Freefall's owner-only local control service directly through [core
 
 ## Runtime path
 
-MAX declares Freefall's observe, task, act, point, decide, stop, and mode operations as native Gemini tools. `FreefallGatewayAdapter` routes every operation through `ExecutionGateway`. Risky requests require the MAX confirmation HUD, then Freefall applies its own mode, consent, command validation, and desktop safety checks.
+MAX declares Freefall's observe, task, act, point, decide, stop, and mode operations as native Gemini tools. `FreefallGatewayAdapter` routes every operation through `ExecutionGateway`. MAX full-access mode is enabled by default, so policy-allowed requests do not wait for a MAX confirmation HUD. Set `MAX_FULL_ACCESS=0` before launch to restore MAX confirmation prompts. Freefall continues to apply its own mode, consent, command validation, and desktop safety checks.
 
 The direct client uses Freefall's local control endpoint:
 

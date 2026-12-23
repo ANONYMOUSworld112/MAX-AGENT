@@ -106,6 +106,8 @@ The primary entry point is `main.py`. It creates the desktop UI, starts a Gemini
 
 **Version 3 cleanup (2026-12-23):** Removed the 33-agent runtime, its tool declarations, direct dispatch, fallback routing, and dashboard endpoint. Unknown tool names now fail closed. Built-in inline tools, discovered action/plugin handlers, and direct Freefall control calls use MAX's execution gateway. There is no MCP layer. Freefall's Windows client is a separate upstream preview runtime and is not bundled here. No platform has passed MAX's full desktop acceptance suite. See the [Freefall integration](docs/architecture/FREEFALL_INTEGRATION.md), [execution pipeline](docs/architecture/EXECUTION_PIPELINE.md), and [platform evidence](docs/platform-support.md).
 
+**Full-access execution:** MAX executes registered, policy-allowed actions without HUD or typed-phrase prompts by default. Set `MAX_FULL_ACCESS=0` before launch to restore confirmation prompts. Actions explicitly classified as prohibited remain blocked, and Freefall still applies its own runtime safety rules.
+
 ---
 
 ## Complete System Architecture

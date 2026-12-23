@@ -31,7 +31,7 @@ def test_action_side_effect_waits_for_one_time_hud_approval():
         pending.append((name, detail, run))
         return "[CONFIRMATION_PENDING]"
 
-    gateway = ExecutionGateway()
+    gateway = ExecutionGateway(full_access=False)
     adapter = LiveGatewayAdapter(gateway, confirm_request=confirm)
     adapter.register_action_registry(actions, lambda: {"marker": "ui-context"})
 
@@ -47,7 +47,7 @@ def test_action_side_effect_waits_for_one_time_hud_approval():
 
 def test_plugin_calls_are_routed_through_gateway_and_require_approval():
     pending = []
-    gateway = ExecutionGateway()
+    gateway = ExecutionGateway(full_access=False)
     adapter = LiveGatewayAdapter(
         gateway,
         confirm_request=lambda name, detail, run: pending.append(run) or "[CONFIRMATION_PENDING]",

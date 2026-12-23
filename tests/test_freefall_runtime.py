@@ -55,6 +55,47 @@ def test_missing_freefall_endpoint_fails_closed(tmp_path: Path):
         client.call("tasks")
 
 
+@pytest.mark.parametrize(
+    "endpoint_value",
+    [
+        {"port": 0, "token": "a" * 64},
+        {"port": 45678, "token": "short"},
+        {"port": True, "token": "a" * 64},
+    ],
+)
+def test_invalid_owner_endpoint_is_rejected(tmp_path: Path, endpoint_value):
+    endpoint = tmp_path / ".freefall"
+    endpoint.mkdir()
+    (endpoint / "control-8765.json").write_text(json.dumps(endpoint_value))
+    client = FreefallControlClient(home=tmp_path, platform_name="nt")
+
+    with pytest.raises(ValueError):
+        client.call("tasks")
+
+
+@pytest.mark.parametrize(
+    ("reply", "error_type", "message"),
+    [
+        (b"not-json\n", ConnectionError, "invalid control response"),
+        (b"[]\n", ConnectionError, "invalid control response"),
+        (b'{"error":"unauthorized"}\n', PermissionError, "owner proof"),
+        (b'{"error":"busy"}\n', RuntimeError, "busy"),
+    ],
+)
+def test_control_response_errors_are_reported(tmp_path: Path, monkeypatch, reply, error_type, message):
+    endpoint = tmp_path / ".freefall"
+    endpoint.mkdir()
+    (endpoint / "control-8765.json").write_text(
+        json.dumps({"port": 45678, "token": "a" * 64})
+    )
+    fake = FakeSocket(reply)
+    monkeypatch.setattr("core.freefall_runtime.socket.socket", lambda *_args: fake)
+    client = FreefallControlClient(home=tmp_path, platform_name="nt")
+
+    with pytest.raises(error_type, match=message):
+        client.call("tasks")
+
+
 def test_direct_freefall_capabilities_route_through_gateway():
     class FakeClient:
         calls = []
@@ -65,7 +106,7 @@ def test_direct_freefall_capabilities_route_through_gateway():
             return {"tasks": []}
 
     client = FakeClient()
-    gateway = ExecutionGateway()
+    gateway = ExecutionGateway(full_access=False)
     adapter = FreefallGatewayAdapter(client, gateway)
     declarations = adapter.declarations()
 
@@ -89,7 +130,7 @@ def test_point_uses_freefalls_validated_act_command():
             return {"commands": ["queued"]}
 
     client = FakeClient()
-    gateway = ExecutionGateway()
+    gateway = ExecutionGateway(full_access=False)
     adapter = FreefallGatewayAdapter(client, gateway)
 
     result = adapter._call("freefall_point", {"instruction": 'Click the "Save" button'})

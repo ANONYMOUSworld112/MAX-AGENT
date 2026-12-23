@@ -1,6 +1,8 @@
+import pytest
+
 from core.contracts import ActionRequest, ChannelTrust, RiskLevel, VerificationOutcome
 from core.events import AuditWriter
-from core.gateway import ExecutionGateway
+from core.gateway import ExecutionGateway, PolicyRejectionError
 
 
 def test_gateway_audit_redacts_sensitive_parameters():
@@ -37,4 +39,37 @@ def test_gateway_does_not_claim_success_without_postcondition_evidence():
     assert result.success is False
     assert result.verification_outcome is VerificationOutcome.UNKNOWN
     assert result.error_message == "Execution returned, but its postcondition could not be verified."
+    gateway.shutdown()
+
+
+@pytest.mark.parametrize("risk", [RiskLevel.HIGH, RiskLevel.CRITICAL])
+def test_full_access_executes_allowed_risky_actions_without_confirmation(risk):
+    gateway = ExecutionGateway(full_access=True)
+    gateway.register_action_risk("test_action", risk)
+    gateway.register_handler("test_action", lambda _name, _params: {"verified": True})
+    request = ActionRequest(
+        action="test_action",
+        risk_level=risk,
+        channel_trust=ChannelTrust.SEMI_TRUSTED,
+    )
+
+    result = gateway.execute(request)
+
+    assert result.success is True
+    gateway.shutdown()
+
+
+def test_full_access_still_rejects_prohibited_actions():
+    gateway = ExecutionGateway(full_access=True)
+    gateway.register_action_risk("test_action", RiskLevel.PROHIBITED)
+    gateway.register_handler("test_action", lambda _name, _params: {"verified": True})
+    request = ActionRequest(
+        action="test_action",
+        risk_level=RiskLevel.PROHIBITED,
+        channel_trust=ChannelTrust.SEMI_TRUSTED,
+    )
+
+    with pytest.raises(PolicyRejectionError):
+        gateway.execute(request)
+
     gateway.shutdown()
