@@ -1,3 +1,1 @@
 include THIRD_PARTY_NOTICES.md
-include config/mcp_servers.yaml
-recursive-include mcp *.py *.md

@@ -422,8 +422,8 @@ class MaxLive:
         import numpy as np
         from google import genai
         from google.genai import types
-        global MCPGatewayAdapter, LiveGatewayAdapter, ExecutionGateway, RiskLevel
-        from core.mcp_gateway import MCPGatewayAdapter
+        global FreefallGatewayAdapter, LiveGatewayAdapter, ExecutionGateway, RiskLevel
+        from core.freefall_runtime import FreefallControlClient, FreefallGatewayAdapter
         from core.live_gateway import LiveGatewayAdapter
         from core.gateway import ExecutionGateway
         from core.contracts import RiskLevel
@@ -508,13 +508,11 @@ class MaxLive:
         self.ui.get_plugin_settings = self._plugin_registry.settings_schemas  # ⚙ settings tab
         self.ui.request_say = self.plugin_say   # plugins: mid-task speech channel
 
-        # Configured MCP servers are optional. Their tools receive namespaced
-        # declarations and go through the same policy/approval gateway.
-        from mcp.client import MCPManager
+        # Freefall is connected directly through its local owner-only control
+        # endpoint; MAX does not start or use an MCP server.
         self._execution_gateway = ExecutionGateway()
-        self._mcp_manager = MCPManager(_base_dir / "config" / "mcp_servers.yaml")
-        self._mcp_adapter = MCPGatewayAdapter(
-            self._mcp_manager,
+        self._freefall_adapter = FreefallGatewayAdapter(
+            FreefallControlClient(),
             self._execution_gateway,
             confirm_request=self._request_execution_confirmation,
         )
@@ -687,7 +685,7 @@ class MaxLive:
         self.ui.on_audio_device_change = self._on_audio_device_change
 
     def _dashboard_snapshot(self) -> dict:
-        return {"tools": self._live_gateway.count + self._mcp_adapter.count}
+        return {"tools": self._live_gateway.count + self._freefall_adapter.count}
 
     # ── Wake word: state machine ─────────────────────────────────────────────
 
@@ -998,7 +996,7 @@ class MaxLive:
                 TOOL_DECLARATIONS
                 + self._action_registry.get_tool_declarations()
                 + self._plugin_registry.get_tool_declarations()
-                + self._mcp_adapter.refresh()
+                + self._freefall_adapter.declarations()
             )}],
             # Hand back the handle captured from the last session_resumption
             # update. `handle=None` is exactly the old behaviour (ask for
@@ -1040,10 +1038,10 @@ class MaxLive:
         result = "Done."
 
         try:
-            if self._mcp_adapter.has(name):
+            if self._freefall_adapter.has(name):
                 result = await loop.run_in_executor(
                     None,
-                    lambda: self._mcp_adapter.execute(name, args, task_id=str(fc.id or "")),
+                    lambda: self._freefall_adapter.execute(name, args, task_id=str(fc.id or "")),
                 )
 
             elif self._live_gateway.has(name):

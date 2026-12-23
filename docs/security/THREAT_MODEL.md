@@ -1,1 +1,48 @@
-# MAX Runtime Threat Model\n\n**Scope:** Current MAX Live runtime plus the new optional MCP gateway boundary.\n**Status:** Initial source-based model; not a production security assessment.\n\n## Assets\n\n- User files, configuration, plugin settings, memory, and local databases.\n- Gemini and third-party API credentials.\n- Browser sessions, desktop input, microphone, camera, and screen contents.\n- Messages, purchases, form submissions, installs, process control, and system settings.\n- Integrity of task status, verification evidence, and audit history.\n\n## Trust boundaries\n\n| Source or component | Trust | Current treatment |\n|---|---|---|\n| Local UI user input | Trusted for intent, subject to approval policy | Existing UI/HUD and confirmation banner |\n| Microphone/voice | Semi-trusted | Gateway calls use `ChannelTrust.SEMI_TRUSTED` |\n| Gemini tool arguments | Model-generated | Declared inline, action, plugin, and MCP calls enter the gateway; unknown names fail closed |\n| Web pages, screen text, MCP responses | Untrusted content | Taint and prompt defenses exist in supporting modules, but they are not proven across the active MAX path |\n| Plugins and MCP servers | Untrusted extension code | MCP mutations require UI approval; plugin/action handlers now use gateway; plugin source itself remains arbitrary local code |\n| Freefall desktop runtime | Separate external process | Optional MCP call behind MAX approval; no installed process or Windows smoke test yet |\n\n## Abuse cases and current controls\n\n| Abuse case | Control | Gap |\n|---|---|---|\n| Model forges a user's approval | MAX creates and consumes one-time gateway request IDs; model arguments cannot mark the request confirmed | The Qt confirmation UI and expiry behavior still need interactive tests |\n| Unknown MCP tool or dangerous MCP action executes | Namespaced registry; unknown risk defaults HIGH; T3 hidden/rejected; mutation approval required | Tier inference from MCP name/description can be wrong; explicit `tool_tiers` configuration needs review |\n| Secret values enter audit records | Recursive sanitizer runs before gateway audit storage | Existing `main.py` and other legacy logs still require a complete redaction review |\n| Tool result is mistaken for task success | Missing postcondition evidence becomes UNKNOWN | Some legacy tool handlers lack independent postcondition evidence |\n| Prompt injection asks MAX to send/delete/modify | Gateway approval for connected actions/plugins/MCP; `SEMI_TRUSTED` policy; unknown tool names fail closed | Taint integration and end-to-end prompt-injection tests are not complete |\n| Desktop control continues after user interruption | Existing interrupt and kill-switch infrastructure | Freefall cancellation, input release, and user takeover are not integrated or tested |\n| Plugin settings are reset during migration | Existing config store and plugin loader are retained; no migration changed settings | No installed plugins/settings exist in this checkout, so preservation cannot be demonstrated here |\n\n## Required next controls\n\n1. Route dashboard-only side effects through the same gateway.\n2. Test declared-tool dispatch and unknown-tool rejection against live and fake backends.\n3. Add explicit action schemas, workspace/process bounds, verified postconditions, and undo rules.\n4. Add prompt-injection fixtures for web, screen, plugin, and MCP content.\n5. Test cancellation, key/mouse release, shutdown cleanup, and Freefall disconnect behavior on a Windows test host.\n6. Scan the full repository history and all remaining logging paths without exposing detected values.\n\n## Licensing and distribution\n\nMAX is CC BY-NC 4.0. The optional Freefall upstream is MIT. The Freefall client is not included in this checkout. Any commercial MAX distribution requires a separate review of MAX's existing license; Freefall's MIT license does not remove that restriction.\n
+# MAX Runtime Threat Model
+
+**Scope:** Current MAX Live runtime and direct Freefall control integration.
+
+**Status:** Initial source-based model; not a production security assessment.
+
+## Assets
+
+- User files, configuration, plugin settings, memory, and local databases.
+- Gemini and third-party API credentials.
+- Browser sessions, desktop input, microphone, camera, and screen contents.
+- Messages, purchases, form submissions, installs, process control, and system settings.
+- Integrity of task status, verification evidence, and audit history.
+
+## Trust boundaries
+
+| Source or component | Trust | Current treatment |
+|---|---|---|
+| Local UI user input | Trusted for intent, subject to approval policy | Existing UI/HUD and confirmation banner |
+| Microphone/voice | Semi-trusted | Gateway calls use `ChannelTrust.SEMI_TRUSTED` |
+| Gemini tool arguments | Model-generated | Inline, action, plugin, and direct Freefall calls enter the gateway; unknown names fail closed |
+| Web pages and screen text | Untrusted content | Taint and prompt defenses exist in supporting modules but are not proven across the active path |
+| Plugins | Untrusted extension code | Plugin/action handlers use the gateway; plugin source itself remains arbitrary local code |
+| Freefall owner-control endpoint | Local service authenticated by Freefall owner token | MAX uses loopback TCP plus the owner token on Windows, or a Unix socket on macOS/Linux |
+
+## Abuse cases and current controls
+
+| Abuse case | Control | Gap |
+|---|---|---|
+| Model forges a user's approval | MAX creates and consumes one-time gateway request IDs; model arguments cannot mark a request confirmed | Qt confirmation and expiry behavior need interactive tests |
+| Model connects to an untrusted Freefall endpoint | Windows client only connects to loopback and requires the 64-hex owner token; non-Windows uses the local Unix socket | Endpoint-file ACL and stale endpoint handling need live Windows validation |
+| Secret values enter audit records | Recursive sanitizer runs before gateway audit storage | Legacy logs still need complete redaction review |
+| Tool result is mistaken for task success | Missing postcondition evidence becomes UNKNOWN | Some handlers lack independent postcondition evidence |
+| Prompt injection asks MAX to send, delete, or modify | Gateway approval for connected actions/plugins/Freefall; semi-trusted policy; unknown tools fail closed | Taint integration and prompt-injection tests are incomplete |
+| Desktop control continues after interruption | Existing interrupt and kill-switch infrastructure | Freefall cancellation, input release, and user takeover are not integrated or tested end to end |
+| Plugin settings are reset during migration | Existing config store and plugin loader are retained | No installed plugins/settings were available for comparison |
+
+## Required next controls
+
+1. Test direct Freefall protocol behavior against a live Windows runtime.
+2. Pass Freefall observation JPEGs to Gemini as native image content.
+3. Test cancellation, key/mouse release, shutdown cleanup, and user takeover.
+4. Add prompt-injection fixtures for web, screen, and plugin content.
+5. Scan repository history and remaining logging paths without exposing detected values.
+
+## Licensing and distribution
+
+MAX is CC BY-NC 4.0. Freefall is MIT and is not bundled in this checkout. Any commercial MAX distribution requires separate review of MAX's existing license.

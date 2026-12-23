@@ -14,4 +14,4 @@
 - `adapters/`, `perception/`, `verification/`, and `reflex/` provide platform adapters and supporting UI state, verification, and intent modules.
 - `coding/`, `memory/`, `audio/`, and `security/` contain focused subsystems.
 
-The presence of a module does not mean it is used by every entry point. `main.py` uses action and plugin registries, plus inline and MCP adapters, to assemble its live tools.
+The presence of a module does not mean it is used by every entry point. `main.py` uses action and plugin registries, inline tools, and the direct Freefall control adapter to assemble its live tools.

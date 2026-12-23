@@ -173,14 +173,10 @@ def _run_setuptools() -> None:
                 "workers*",
                 "tools*",
                 "skills*",
-                "mcp*",
             ]
         ),
         python_requires=">=3.11",
-        data_files=[
-            ("config", [str(ROOT_DIR / "config" / "mcp_servers.yaml")]),
-            (".", ["THIRD_PARTY_NOTICES.md"]),
-        ],
+        data_files=[(".", ["THIRD_PARTY_NOTICES.md"])],
         entry_points={
             "console_scripts": [
                 "cyberblack-max=main:main",

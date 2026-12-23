@@ -2,7 +2,7 @@
 
 ## Freefall
 
-MAX's optional Freefall integration uses the Freefall MCP interface. The repository does not vendor or modify Freefall source. The upstream source reviewed for interface and platform behavior is [walidboulanouar/freefall](https://github.com/walidboulanouar/freefall) at commit `67d375713405aab12cea4bc5eadab121d822af71`.
+MAX's direct Freefall integration uses its local owner-control protocol. The repository does not vendor or modify Freefall source. The upstream source reviewed for interface and platform behavior is [walidboulanouar/freefall](https://github.com/walidboulanouar/freefall), release v0.3.0.
 
 Freefall is licensed under the MIT License. MAX remains licensed under CC BY-NC 4.0; the Freefall license does not relicense MAX or grant commercial rights to MAX.
 

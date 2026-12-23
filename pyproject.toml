@@ -33,7 +33,4 @@ filterwarnings = [
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["core*", "actions*", "dashboard*", "ui*", "memory*", "workers*", "tools*", "skills*", "mcp*"]
-
-[tool.setuptools.data-files]
-"config" = ["config/mcp_servers.yaml"]
+include = ["core*", "actions*", "dashboard*", "ui*", "memory*", "workers*", "tools*", "skills*"]

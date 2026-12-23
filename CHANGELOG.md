@@ -2,13 +2,13 @@
 
 ## Unreleased
 
-- Configured Freefall v0.3.0's stdio MCP server by default, with explicit tool risk tiers and a MAX gateway approval path. The separately installed Freefall CLI/client and live desktop session are still required.
-- Routed discovered MAX action and plugin calls through the execution gateway while preserving their existing loader interfaces.
+- Replaced the Freefall MCP setup with a direct client for Freefall's local owner-only control endpoint. MAX does not use an MCP server or MCP package.
+- Exposed Freefall desktop observe, task, action, mode, and stop capabilities through MAX's execution gateway.
+- Added fake-endpoint tests for Windows owner-token transport, fail-closed endpoint handling, and gateway dispatch.
+- Routed MAX action and plugin calls through the execution gateway while preserving loader interfaces.
 - Routed built-in inline tool dispatch through the gateway.
-- Removed the 33-agent runtime package, tool catalogue, direct dispatch, fallback router, dashboard endpoint, and stale prompt instructions. Unknown tools fail closed.
+- Removed the 33-agent runtime, tool catalogue, direct dispatch, fallback router, dashboard endpoint, and stale prompt instructions.
 - Redacted gateway audit parameters and changed verification without postcondition evidence to `UNKNOWN`.
-- Added a source-based baseline audit, an agent capability migration map, and initial Freefall, security, platform, and test documentation.
-- Added seven regression tests for gateway redaction, verification status, policy approval, MCP declarations, and action/plugin routing.
-- Documented the upstream Windows MCP install path, dry-run/consent boundaries, preview status, native image-response limitation, and unverified live client behavior.
-- Freefall itself is not bundled or installed by MAX. Its live Windows MCP session and desktop control remain unverified in this environment.
-- Included `THIRD_PARTY_NOTICES.md` in wheel and source-distribution builds.
+- Added source-based audits, migration notes, security/platform/test documentation, and startup measurements.
+- Freefall still needs to be installed and running to provide its local control endpoint. The Windows client is preview upstream; no live Freefall desktop run was tested here.
+- Included third-party notices in wheel and source-distribution builds.

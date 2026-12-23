@@ -9,34 +9,32 @@ flowchart TD
     R --> G[ExecutionGateway]
     G --> A[MAX actions]
     G --> P[MAX plugins]
-    G --> M[Configured MCP tools, including optional Freefall]
+    G --> F[Direct Freefall owner-control client]
     G --> I[Built-in inline tools]
     A --> V[Verification engine]
     P --> V
-    M --> V
+    F --> V
     V --> O[Tool result]
     O --> C
 ```
 
-MAX remains the product and UI owner. The existing Playwright browser action remains the preferred browser backend. The Freefall integration point is an optional external MCP server, so the Freefall brain/client does not replace MAX's Gemini Live voice session or plugin manager.
+MAX owns the product, voice session, UI, and task interaction. Playwright remains the preferred browser backend. The Freefall adapter talks to Freefall's local owner-only control endpoint directly; there is no MCP server in this path.
 
-## Implemented in this migration
+## Implemented
 
 - Existing action and plugin loader contracts remain in place.
-- Action, plugin, and configured MCP calls are registered with `core.gateway.ExecutionGateway`.
-- MCP declarations are namespaced and T3 tools are hidden and rejected.
-- Policy-required approvals use the existing MAX HUD and are bound to a one-time request ID.
+- Action, plugin, and direct Freefall calls enter `core.gateway.ExecutionGateway`.
+- Freefall has fixed tool declarations and explicit MAX risk levels.
+- Policy-required approvals use the existing HUD and one-time request IDs.
 - Audit arguments, reasons, and errors are sanitized.
-- Verification without postcondition evidence returns UNKNOWN.
-- No extra Freefall package or Rust toolchain is required by MAX for the MCP adapter.
+- Verification without postcondition evidence returns `UNKNOWN`.
 
-## Not yet implemented
+## Remaining
 
-- One canonical capability registry and typed task orchestrator for every entry point.
-- Gateway routing for dashboard operations and any side effects outside the registered tool set.
-- Full platform acceptance and safety testing for desktop actions.
-- Real Freefall installation, Windows bridge smoke tests, desktop observation/action evidence, and cancellation/input release tests.
-- A tested Gemini Live model/API migration and session/audio acceptance suite.
-- Proven plugin/settings preservation against installed user plugins; no plugin directory or local plugin config existed at baseline.
+- A canonical orchestrator and capability registry for every entry point.
+- Gateway routing for dashboard operations and every side effect outside the registered tools.
+- Live Freefall runtime testing, native image delivery, cancellation, and Windows acceptance.
+- Gemini Live API and session/audio acceptance testing.
+- Plugin/settings validation against real installed user plugins.
 
-The old agent catalogue and fallback dispatch have been removed. The gateway now handles all declared live tool calls. The application still needs real platform acceptance tests and must not be described as production ready.
+The 33-agent catalogue and fallback dispatch are removed. MAX is not production-ready until platform and safety acceptance tests pass.

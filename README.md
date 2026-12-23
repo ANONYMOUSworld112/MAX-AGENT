@@ -34,7 +34,7 @@
 
 > **MAX** *(Multi-Agent eXecution)* is the intelligent runtime that powers CyberBlack's autonomous desktop experience. Built on Google's **Gemini Live API**, MAX listens, understands, and acts — turning natural voice and text commands into real computer actions without writing a single line of code.
 
-MAX combines a PyQt desktop interface, a Gemini Live voice session, discovered actions and plugins, configured MCP tools, and an optional local dashboard. The voice model uses Google's hosted API; the desktop interface and most local tools run on the user's machine.
+MAX combines a PyQt desktop interface, a Gemini Live voice session, discovered actions and plugins, direct Freefall desktop control, and an optional local dashboard. The voice model uses Google's hosted API; the desktop interface and most local tools run on the user's machine.
 
 MAX routes declared tool calls through its live resolver and execution gateway. Complete desktop, calendar, email, and cross-platform acceptance has not been demonstrated in this checkout.
 
@@ -98,13 +98,13 @@ On first launch, the desktop UI prompts for your **Gemini API key** and OS selec
 
 ## Executive Overview
 
-CyberBlack MAX is a Python desktop assistant for voice interaction and computer-based tasks. The current project combines a PyQt interface, a Gemini Live session, dynamically discovered actions and plugins, configured MCP tools, and an optional local dashboard. The repository also contains modular systems for memory, perception, verification, and tool execution; not every module is used by every entry point.
+CyberBlack MAX is a Python desktop assistant for voice interaction and computer-based tasks. The current project combines a PyQt interface, a Gemini Live session, dynamically discovered actions and plugins, direct Freefall desktop control, and an optional local dashboard. The repository also contains modular systems for memory, perception, verification, and tool execution; not every module is used by every entry point.
 
-The primary entry point is `main.py`. It creates the desktop UI, starts a Gemini Live session, registers built-in tools, and routes declared tools to gateway-backed inline handlers, discovered actions, plugins, or MCP servers. Unknown tool names fail closed. The application can also start the local dashboard when its dependencies are available.
+The primary entry point is `main.py`. It creates the desktop UI, starts a Gemini Live session, registers built-in tools, and routes declared tools to gateway-backed inline handlers, discovered actions, plugins, or Freefall's local owner-control endpoint. Unknown tool names fail closed. The application can also start the local dashboard when its dependencies are available.
 
 `ui.py` contains the PyQt interface and can be launched directly. Other top-level and package modules provide additional components for command handling, scheduling, safety, browser control, memory, and development workflows. Their presence in the repository does not imply that each component is active in the live voice path.
 
-**Version 3 cleanup (2026-12-23):** Removed the 33-agent runtime, its tool declarations, direct dispatch, fallback routing, and dashboard endpoint. Unknown tool names now fail closed. Built-in inline tools, discovered action/plugin handlers, and Freefall MCP tools use MAX's execution gateway. Freefall v0.3.0's stdio server is configured by default; its separately installed CLI and Windows preview client are not bundled here. No platform has passed MAX's full desktop acceptance suite. See the [Freefall integration](docs/architecture/FREEFALL_INTEGRATION.md), [execution pipeline](docs/architecture/EXECUTION_PIPELINE.md), and [platform evidence](docs/platform-support.md).
+**Version 3 cleanup (2026-12-23):** Removed the 33-agent runtime, its tool declarations, direct dispatch, fallback routing, and dashboard endpoint. Unknown tool names now fail closed. Built-in inline tools, discovered action/plugin handlers, and direct Freefall control calls use MAX's execution gateway. There is no MCP layer. Freefall's Windows client is a separate upstream preview runtime and is not bundled here. No platform has passed MAX's full desktop acceptance suite. See the [Freefall integration](docs/architecture/FREEFALL_INTEGRATION.md), [execution pipeline](docs/architecture/EXECUTION_PIPELINE.md), and [platform evidence](docs/platform-support.md).
 
 ---
 
@@ -121,15 +121,15 @@ flowchart TD
     Calls --> Gateway[Execution gateway]
     Gateway --> Inline[Built-in inline tools]
     Gateway --> Actions[Discovered actions and plugins]
-    Gateway --> MCP[Configured MCP tools]
+    Gateway --> F[Direct Freefall control client]
     Main --> Dashboard[Optional local FastAPI dashboard]
 ```
 
-`main.py` builds tool declarations from inline tools, `actions/*.py` modules, plugins, and configured MCP servers. The action loader expects modules to provide a `TOOL` declaration. The plugin loader scans the `plugins/` directory. The current working tree has no plugin package files, so plugin discovery has no bundled plugin implementation to load by default.
+`main.py` builds tool declarations from inline tools, `actions/*.py` modules, plugins, and direct Freefall capabilities. Freefall uses its owner-only local control API; MAX does not start or use an MCP server. The action loader expects modules to provide a `TOOL` declaration. The plugin loader scans the `plugins/` directory. The current working tree has no plugin package files, so plugin discovery has no bundled plugin implementation to load by default.
 
 ### Tool Resolution
 
-`main.py` resolves calls only against declared inline tools, discovered actions/plugins, and configured MCP tools. Unknown names return an error; they do not trigger secondary agent dispatch or arbitrary fallback routing.
+`main.py` resolves calls only against declared inline tools, discovered actions/plugins, and the built-in Freefall tool set. Unknown names return an error; they do not trigger secondary agent dispatch or arbitrary fallback routing.
 
 ### Core Runtime Modules
 
@@ -222,7 +222,6 @@ These implement separate guardrail, confirmation, snapshot, credential, and inpu
 | `config/config.yaml` | Structured application defaults |
 | `config/api_keys.example.json` | Safe example — commit this, not the real one |
 | `config/api_keys.json` | Live keys written by setup UI — **Git-ignored** |
-| `config/mcp_servers.yaml` | Freefall stdio server and explicit risk tiers |
 | `vjit/config.example.yaml` | Disabled by default; no VJIT service integration |
 
 `core.config_loader` supports `.env`, environment values, and legacy JSON. `memory/config_manager.py` includes OS credential-store support, but the live `main.py` key-loading path is a separate direct JSON read.
@@ -235,7 +234,7 @@ These implement separate guardrail, confirmation, snapshot, credential, and inpu
 
 `requirements.txt` lists the runtime packages, including PyQt and audio dependencies, `google-genai`, browser automation, desktop-control and image libraries, FastAPI/Uvicorn, and platform-specific Windows packages. `pyproject.toml` configures setuptools as the build backend and requires Python **3.11** or newer.
 
-The GitHub Actions workflow in this checkout builds source and wheel distributions. The current tree includes focused gateway and MCP tests; see [TEST_STRATEGY.md](docs/testing/TEST_STRATEGY.md) and the [latest audit](docs/audit/FINAL_REPORT.md) for which checks were run before and after the runtime cleanup. Evaluation artifacts under `docs/evidence/` are stored records, not proof of results for the current working tree.
+The GitHub Actions workflow in this checkout builds source and wheel distributions. The current tree includes focused gateway and direct Freefall control tests; see [TEST_STRATEGY.md](docs/testing/TEST_STRATEGY.md) and the [latest audit](docs/audit/FINAL_REPORT.md) for check results. Evaluation artifacts under `docs/evidence/` are stored records, not proof of results for the current working tree.
 
 > **ℹ️ Note:** Application startup, real browser tasks, and full desktop acceptance remain unverified.
 
@@ -255,7 +254,7 @@ MAX-AGENT/
 ├── core/                   # Shared runtime and infrastructure modules
 ├── dashboard/              # Optional local FastAPI dashboard
 ├── docs/evidence/          # Stored evaluation artifacts
-├── mcp/                    # MCP client code and gateway adapter
+├── core/freefall_runtime.py # Direct Freefall owner-control client and gateway adapter
 ├── memory/                 # File-backed memory and configuration helpers
 ├── scripts/                # Setup, demo, hardware, and report scripts
 ├── skills/                 # Declarative skills, including VJIT Java typing
