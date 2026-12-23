@@ -611,22 +611,6 @@ class DashboardServer:
                 return JSONResponse({"error": "Not found"}, status_code=404)
             return FileResponse(str(path), filename=safe)
 
-        @app.get("/api/agents")
-        async def list_agents(req: Request):
-            if not _auth(req):
-                return JSONResponse({"error": "Unauthorized"}, status_code=401)
-            from agents.router import AgentRegistry
-            reg = AgentRegistry.get_instance()
-            agents_info = [
-                {
-                    "name": a.name,
-                    "description": a.description,
-                    "permission_tier": a.permission_tier,
-                }
-                for a in reg.list_all()
-            ]
-            return JSONResponse({"agents": agents_info, "count": len(agents_info)})
-
         @app.get("/api/tasks")
         async def list_tasks(req: Request):
             if not _auth(req):

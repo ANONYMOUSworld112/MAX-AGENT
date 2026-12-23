@@ -4,9 +4,7 @@ MAX-AGENT Core Data Contracts
 
 Immutable data models for the MAX task lifecycle.
 
-These contracts define the canonical types exchanged between:
-  InputGateway → IntentEngine → TaskPlanner → TaskGraph →
-  AgentRouter → ExecutionGateway → VerificationEngine → AuditLog
+These contracts define canonical task, action, result, and verification types.
 
 Design decisions:
   - dataclass(frozen=True) for immutability after construction.
@@ -150,7 +148,7 @@ class TaskIntent:
     """
     The parsed, validated representation of what the user wants.
 
-    Produced by the IntentEngine from raw input.
+    Structured representation of a requested task.
     """
     id: str = field(default_factory=_new_id)
     raw_input: str = ""

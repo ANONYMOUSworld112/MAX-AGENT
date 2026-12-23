@@ -251,9 +251,12 @@ class VerificationEngine:
             if isinstance(output, dict) and "exit_code" in output:
                 return self.process_verifier.verify_exit_code(output["exit_code"], expected_code=0)
 
-        # 4. Default L0 Verification (Execution completed without error)
+        # An exception-free handler call proves only that Python returned. It
+        # does not prove the requested state change happened. Keep the result
+        # UNKNOWN until an explicit verifier or handler evidence establishes a
+        # postcondition.
         return VerificationReport(
-            outcome=VerificationOutcome.SUCCESS,
+            outcome=VerificationOutcome.UNKNOWN,
             level=VerificationLevel.L0_EXECUTION,
-            details={"action": request.action, "status": "executed_without_error"},
+            details={"action": request.action, "status": "handler_returned_without_postcondition_evidence"},
         )

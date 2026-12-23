@@ -49,6 +49,7 @@ from core.contracts import (
 from core.policy import PolicyEngine, PolicyDecision, ConfirmationType
 from core.events import EventBus, AuditWriter, EventEnvelope
 from core.verification.engine import VerificationEngine
+from core.security.sanitizer import sanitize_data
 
 logger = logging.getLogger("max.gateway")
 
@@ -172,6 +173,14 @@ class ExecutionGateway:
         with self._lock:
             self._handlers[action] = handler
 
+    def register_action_risk(self, action: str, risk: RiskLevel) -> None:
+        """Register the policy risk for a trusted capability alias."""
+        self._policy.register_action_risk(action, risk)
+
+    def get_action_risk(self, action: str) -> RiskLevel:
+        """Return a capability's base risk (unknown actions default to HIGH)."""
+        return self._policy.get_risk_level(action)
+
     def has_handler(self, action: str) -> bool:
         """Check if an action has a registered handler."""
         return action in self._handlers
@@ -241,8 +250,17 @@ class ExecutionGateway:
                 output=output if isinstance(output, dict) else {"result": str(output)},
                 verification_outcome=v_report.outcome,
                 duration_ms=duration_ms,
-                error_class=None if verified_success else ErrorClass.LOGIC,
-                error_message=None if verified_success else f"Post-execution verification failed: {v_report.errors}",
+                error_class=(
+                    None if verified_success
+                    else ErrorClass.LOGIC if v_report.outcome == VerificationOutcome.FAILURE
+                    else ErrorClass.TRANSIENT
+                ),
+                error_message=(
+                    None if verified_success
+                    else f"Post-execution verification failed: {v_report.errors}"
+                    if v_report.outcome == VerificationOutcome.FAILURE
+                    else "Execution returned, but its postcondition could not be verified."
+                ),
             )
 
             if verified_success:
@@ -298,17 +316,20 @@ class ExecutionGateway:
         """Emit an audit event and publish to event bus."""
         payload = {
             "action": request.action,
-            "parameters": request.parameters,
+            # Keep useful structure for audit/debugging while dropping all
+            # argument values. Parameter strings may contain private user text
+            # even when they do not look like a credential.
+            "parameters": _redacted_parameter_shape(request.parameters),
             "risk_level": request.risk_level.value,
             "channel_trust": request.channel_trust.value,
         }
         if reason:
-            payload["reason"] = reason
+            payload["reason"] = sanitize_data(reason)
         if result:
             payload["success"] = result.success
             payload["duration_ms"] = result.duration_ms
         if error:
-            payload["error"] = error
+            payload["error"] = sanitize_data(error)
 
         envelope = self._audit.write(
             event_type=event_type,
@@ -321,3 +342,15 @@ class ExecutionGateway:
     def shutdown(self) -> None:
         """Shutdown the thread pool executor."""
         self._executor.shutdown(wait=False)
+
+
+def _redacted_parameter_shape(parameters: Any) -> dict[str, str]:
+    if not isinstance(parameters, dict):
+        return {}
+    return {
+        str(key): "[REDACTED_SECRET]" if any(
+            token in str(key).lower()
+            for token in ("password", "passwd", "secret", "api_key", "apikey", "token", "authorization", "private_key")
+        ) else "[REDACTED_VALUE]"
+        for key in parameters
+    }

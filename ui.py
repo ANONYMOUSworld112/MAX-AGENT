@@ -3478,7 +3478,7 @@ class MainWindow(QMainWindow):
         title = QLabel("Workspace overview")
         title.setFont(QFont(_UI_FONT, 22, QFont.Weight.Bold))
         title.setStyleSheet(f"color: {C.TEXT}; background: transparent;")
-        sub = QLabel("Your system, agent fleet, and controls in one place.")
+        sub = QLabel("Your system, available tools, and controls in one place.")
         sub.setFont(QFont(_UI_FONT, 10))
         sub.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
         title_col.addWidget(title)
@@ -3493,7 +3493,7 @@ class MainWindow(QMainWindow):
         head.addWidget(self._dashboard_status)
         root.addLayout(head)
         self._dashboard_values, self._dashboard_bars = {}, {}
-        specs = (("cpu", "Processor", C.PRI), ("mem", "Memory", C.ACC), ("net", "Network", C.ACC2), ("agents", "Agent fleet", C.GREEN))
+        specs = (("cpu", "Processor", C.PRI), ("mem", "Memory", C.ACC), ("net", "Network", C.ACC2), ("tools", "Tools", C.GREEN))
         for start in (0, 2):
             row = QHBoxLayout()
             row.setSpacing(12)
@@ -3554,7 +3554,7 @@ class MainWindow(QMainWindow):
         root.addWidget(actions_panel)
         details = QHBoxLayout()
         details.setSpacing(12)
-        for title_text, attr, value_text in (("Runtime", "_dashboard_runtime", "OS · Loading"), ("Agent & task queue", "_dashboard_queue", "Agent registry · Connecting")):
+        for title_text, attr, value_text in (("Runtime", "_dashboard_runtime", "OS · Loading"), ("Tools", "_dashboard_queue", "Tool registry · Connecting")):
             card = QFrame()
             card.setStyleSheet(f"QFrame {{ background: {C.PANEL}; border: 1px solid {C.BORDER}; border-radius: 12px; }}")
             col = QVBoxLayout(card)
@@ -3586,13 +3586,11 @@ class MainWindow(QMainWindow):
         if self.get_dashboard_snapshot:
             try: data = self.get_dashboard_snapshot() or {}
             except Exception: data = {}
-        count, queued = data.get("agents"), data.get("queued")
-        capacity = data.get("capacity", 500)
-        self._dashboard_values["agents"][0].setText(str(count) if count is not None else "—")
-        self._dashboard_values["agents"][1].setText("Registered agents" if count is not None else "Agent runtime connecting")
-        self._dashboard_bars["agents"].setValue(int(min(100, (count or 0) / 33 * 100)))
-        agent_line = f"Agent registry · {count} ready" if count is not None else "Agent registry · Connecting"
-        self._dashboard_queue.setText(agent_line + chr(10) + f"Queued tasks · {queued if queued is not None else '—'} / {capacity}")
+        count = data.get("tools")
+        self._dashboard_values["tools"][0].setText(str(count) if count is not None else "—")
+        self._dashboard_values["tools"][1].setText("Registered tools" if count is not None else "Tool registry connecting")
+        self._dashboard_bars["tools"].setValue(100 if count else 0)
+        self._dashboard_queue.setText(f"Registered tool capabilities · {count if count is not None else '—'}")
         os_name = {"Windows": "Windows", "Darwin": "macOS", "Linux": "Linux"}.get(_OS, _OS)
         self._dashboard_runtime.setText(f"OS · {os_name}" + chr(10) + f"Uptime · {self._uptime_lbl.text().replace('UP  ', '')}" + chr(10) + f"Processes · {self._proc_lbl.text().replace('PROC  ', '')}")
 

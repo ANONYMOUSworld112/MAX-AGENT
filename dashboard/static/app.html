@@ -1576,11 +1576,10 @@
           addLogEntry('TOOL', 'Automated cluster backup completed');
         } else {
           responseHTML = `
-            <p>Directive received: "<em>${escapeHtml(query)}</em>". Autonomous agents scheduled across distributed pipeline.</p>
+            <p>Directive received: "<em>${escapeHtml(query)}</em>". This dashboard demo does not execute a live tool request.</p>
             <div class="bg-black/90 rounded-xl p-3 font-mono text-xs border border-[rgba(255,255,255,0.08)] space-y-1">
-              <div>&gt; worker: AGENT_ORCHESTRATOR_V4</div>
-              <div>&gt; status: TASK_RESOLVED</div>
-              <div class="theme-accent-text">&gt; return_code: 0 (SUCCESS)</div>
+              <div>&gt; route: dashboard_demo</div>
+              <div>&gt; status: DISPLAY_ONLY</div>
             </div>
           `;
           addLogEntry('OK', `Task execution completed for: ${query.substring(0, 24)}`);

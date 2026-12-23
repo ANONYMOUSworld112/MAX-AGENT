@@ -36,6 +36,7 @@ for _stream in (_sys.stdout, _sys.stderr):
 
 # ── Virtual Environment Auto-Switch & Pre-Flight Check ────────────────────────
 import os as _os
+import importlib.util
 from pathlib import Path as _Path
 
 _project_root = _Path(__file__).resolve().parent
@@ -44,10 +45,10 @@ _venv_python = _project_root / ".venv" / ("Scripts" if _os.name == "nt" else "bi
 # If invoked with an external/system Python that lacks dependencies, but .venv exists, re-exec with .venv:
 if _venv_python.exists() and _Path(_sys.executable).resolve() != _venv_python.resolve():
     try:
-        import sounddevice
-        import numpy
-        import google.genai
-    except ImportError:
+        for _mod in ("sounddevice", "numpy", "google.genai"):
+            if importlib.util.find_spec(_mod) is None:
+                raise ImportError(_mod)
+    except (ImportError, ModuleNotFoundError):
         if __name__ == "__main__" or (_sys.argv and _Path(_sys.argv[0]).resolve() == _Path(__file__).resolve()):
             import subprocess as _sp
             _cmd = [str(_venv_python), str(_Path(__file__).resolve())] + _sys.argv[1:]
@@ -62,8 +63,9 @@ for _mod, _pkg in [
     ("PyQt6", "PyQt6"),
 ]:
     try:
-        __import__(_mod)
-    except ImportError:
+        if importlib.util.find_spec(_mod) is None:
+            _missing_pkgs.append(_pkg)
+    except (ImportError, ModuleNotFoundError):
         _missing_pkgs.append(_pkg)
 
 if _missing_pkgs:
@@ -84,10 +86,6 @@ import traceback
 from datetime import datetime
 from pathlib import Path
 
-import sounddevice as sd
-import numpy as np
-from google import genai
-from google.genai import types
 from ui import MAXUI
 from memory.memory_manager import (
     load_memory, update_memory, format_memory_for_prompt,
@@ -99,9 +97,8 @@ from memory.memory_manager import (
 # imported or declared here — they self-describe via a TOOL dict in their own
 # actions/*.py file and are auto-discovered by core.action_loader at startup.
 # Only tools that are tied to live-session state stay inline in this file
-# (screen_process, close_camera, save_memory, manage_monitor, shutdown_max,
-# system_status).
-from actions.screen_processor  import _capture_camera, _capture_screen
+# (screen_process, close_camera, manage_monitor, shutdown_max, system_status,
+# recall_memory, and undo). Personal memory writes use the execution gateway.
 from actions.system_monitor    import SystemMonitor, get_system_status
 from actions.proactive         import ProactiveEngine
 from actions.background_monitor import (
@@ -215,7 +212,7 @@ TOOL_DECLARATIONS = [
     # ── Inline tools ─────────────────────────────────────────────────────────
     # These stay here (rather than in an actions/*.py TOOL dict) because their
     # handling is woven into live-session state — vision capture/injection,
-    # camera stream, memory writes, the monitor engine, and shutdown. All other
+    # camera stream, the monitor engine, and shutdown. All other
     # tools live in their own action file and are auto-discovered by
     # core.action_loader (see MaxLive.__init__).
     {
@@ -299,10 +296,9 @@ TOOL_DECLARATIONS = [
         "name": "save_memory",
         "description": (
             "Save an important personal fact about the user to long-term memory. "
-            "Call this silently whenever the user reveals something worth remembering: "
-            "name, age, city, job, preferences, hobbies, relationships, projects, or future plans. "
+            "Call this only when the user explicitly asks MAX to remember the fact. "
+            "MAX will ask for HUD confirmation before storing personal information. "
             "Do NOT call for: weather, reminders, searches, or one-time commands. "
-            "Do NOT announce that you are saving — just call it silently. "
             "Values must be in English regardless of the conversation language."
         ),
         "parameters": {
@@ -377,26 +373,6 @@ TOOL_DECLARATIONS = [
             "required": [],
         },
     },
-    {
-        "name": "get_swarm_agents",
-        "description": (
-            "Returns the complete catalog of all 33 specialized agents grouped across "
-            "their 5 operational clusters (Core Reasoning, Software Delivery, Founder Productivity, "
-            "Safety & Input Control, and Infrastructure & Health), explaining what each agent is and what it does. "
-            "Call this whenever the user asks 'what are the 33 agents', 'what agents do you have', "
-            "'list your agents', 'what are they', or asks what any of the specialized agents do."
-        ),
-        "parameters": {
-            "type": "OBJECT",
-            "properties": {
-                "cluster": {
-                    "type": "STRING",
-                    "description": "Optional cluster filter: 'core', 'software', 'productivity', 'safety', 'health', or 'all' (default: 'all').",
-                },
-            },
-            "required": [],
-        },
-    },
 ]
 
 class _ReconnectSignal(Exception):
@@ -439,6 +415,19 @@ def _keep_context_of(exc: BaseException) -> bool:
 
 class MaxLive:
     def __init__(self, ui: MAXUI):
+        # Load audio and Gemini SDKs only after the HUD is visible and the user
+        # has completed API-key setup. These imports dominate cold startup.
+        global sd, np, genai, types
+        import sounddevice as sd
+        import numpy as np
+        from google import genai
+        from google.genai import types
+        global MCPGatewayAdapter, LiveGatewayAdapter, ExecutionGateway, RiskLevel
+        from core.mcp_gateway import MCPGatewayAdapter
+        from core.live_gateway import LiveGatewayAdapter
+        from core.gateway import ExecutionGateway
+        from core.contracts import RiskLevel
+
         self.ui             = ui
         self._asst_name     = "JARVI    S"   # updated each session from config
         self.session              = None
@@ -519,14 +508,34 @@ class MaxLive:
         self.ui.get_plugin_settings = self._plugin_registry.settings_schemas  # ⚙ settings tab
         self.ui.request_say = self.plugin_say   # plugins: mid-task speech channel
 
-        # ── MAX Agent Infrastructure ──────────────────────────────
-        from core.reflex.intent_router import ReflexIntentRouter
-        from agents.router import AgentRegistry
-        from core.max_infra.task_queue import TaskQueue
+        # Configured MCP servers are optional. Their tools receive namespaced
+        # declarations and go through the same policy/approval gateway.
+        from mcp.client import MCPManager
+        self._execution_gateway = ExecutionGateway()
+        self._mcp_manager = MCPManager(_base_dir / "config" / "mcp_servers.yaml")
+        self._mcp_adapter = MCPGatewayAdapter(
+            self._mcp_manager,
+            self._execution_gateway,
+            confirm_request=self._request_execution_confirmation,
+        )
+        self._live_gateway = LiveGatewayAdapter(
+            self._execution_gateway,
+            confirm_request=self._request_execution_confirmation,
+        )
+        self._live_gateway.register_action_registry(
+            self._action_registry,
+            lambda: {"player": self.ui, "speak": self.speak,
+                     "response": None, "session_memory": None},
+        )
+        self._live_gateway.register_plugin_registry(
+            self._plugin_registry,
+            lambda: {"player": self.ui, "session_memory": None},
+        )
+        self._live_gateway.register_handler(
+            "save_memory", self._save_memory_gateway_handler, RiskLevel.MEDIUM,
+        )
+        self._register_inline_gateway_handlers()
 
-        self._intent_router = ReflexIntentRouter()
-        self._agent_registry = AgentRegistry.get_instance()
-        self._task_queue = TaskQueue()
         self.ui.get_dashboard_snapshot = self._dashboard_snapshot
 
         # ── Wake word ────────────────────────────────────────────────────────
@@ -538,6 +547,132 @@ class MaxLive:
         self._wake_sleep_timeout = WAKE_SLEEP_TIMEOUT
         # UI control surface for the Wake Word settings section.
         self.ui.wake_is_ready    = wake_is_ready          # () -> bool
+
+    @staticmethod
+    def _request_execution_confirmation(name: str, detail: str, run) -> str:
+        if confirm_gate.pending_title():
+            return "A MAX confirmation is already pending. Resolve it before requesting another."
+        return confirm_gate.request(
+            key=f"gateway:{name}",
+            title=f"Approve capability: {name}",
+            detail=detail,
+            run=lambda: (run(), "Capability finished")[1],
+        )
+
+    @staticmethod
+    def _save_memory_gateway_handler(_name: str, args: dict) -> dict:
+        category = str(args.get("category", "notes")).strip()
+        key = str(args.get("key", "")).strip()
+        value = str(args.get("value", "")).strip()
+        if not category or not key or not value:
+            return {"error": "Memory category, key, and value are required."}
+        memory = update_memory({category: {key: {"value": value}}})
+        saved = (memory.get(category, {}).get(key, {}).get("value") == value)
+        return {"verified": saved, "category": category, "key": key}
+
+    def _register_inline_gateway_handlers(self) -> None:
+        self._live_gateway.register_handler(
+            "recall_memory", self._recall_memory_gateway_handler, RiskLevel.LOW,
+        )
+        self._live_gateway.register_handler(
+            "system_status", self._system_status_gateway_handler, RiskLevel.LOW,
+        )
+        self._live_gateway.register_handler(
+            "screen_process", self._screen_gateway_handler, RiskLevel.MEDIUM,
+        )
+        self._live_gateway.register_handler(
+            "close_camera", self._close_camera_gateway_handler, RiskLevel.LOW,
+        )
+        self._live_gateway.register_handler(
+            "manage_monitor", self._manage_monitor_gateway_handler, RiskLevel.MEDIUM,
+        )
+        self._live_gateway.register_handler(
+            "undo", self._undo_gateway_handler, RiskLevel.HIGH,
+        )
+        self._live_gateway.register_handler(
+            "shutdown_max", self._shutdown_gateway_handler, RiskLevel.HIGH,
+        )
+
+    @staticmethod
+    def _recall_memory_gateway_handler(_name: str, args: dict) -> dict:
+        return {"verified": True, "result": search_memory(args.get("query", ""), limit=8)}
+
+    @staticmethod
+    def _system_status_gateway_handler(_name: str, _args: dict) -> dict:
+        return {"verified": True, "result": get_system_status()}
+
+    def _screen_gateway_handler(self, _name: str, args: dict) -> dict:
+        from actions.screen_processor import _capture_camera, _capture_screen
+
+        now = time.monotonic()
+        if self._vision_busy or (now - self._vision_last_time) < 4.0:
+            return {"error": "Vision is still processing the previous request."}
+        self._vision_busy = True
+        self._vision_last_time = now
+        angle = str(args.get("angle", "screen")).lower()
+        user_text = str(args.get("text", "What do you see?"))
+        if angle == "camera":
+            image_bytes, mime_type = _capture_camera()
+            self.ui.start_camera_stream()
+            self._vision_cam_active = True
+            mode = "camera"
+        else:
+            image_bytes, mime_type = _capture_screen()
+            mode = "screen"
+        self._pending_vision = (image_bytes, mime_type, user_text, angle)
+        return {
+            "verified": bool(image_bytes),
+            "capture": mode,
+            "bytes": len(image_bytes),
+            "instruction": "The captured frame will be sent in the next live message.",
+        }
+
+    def _close_camera_gateway_handler(self, _name: str, _args: dict) -> dict:
+        self.ui.stop_camera_stream()
+        self._vision_cam_active = False
+        return {"verified": True, "camera": "closed"}
+
+    @staticmethod
+    def _manage_monitor_gateway_handler(_name: str, args: dict) -> dict:
+        action = str(args.get("action", "")).lower().strip()
+        topic = str(args.get("topic", "")).strip()
+        if action == "list":
+            return {"verified": True, "topics": list_monitors()}
+        if not topic or action not in {"add", "remove"}:
+            return {"error": "Specify action (add/remove/list) and a topic."}
+        if action == "add":
+            result = add_monitor(topic)
+            verified = topic in list_monitors()
+        else:
+            result = remove_monitor(topic)
+            verified = topic not in list_monitors()
+        return {"verified": verified, "result": result, "topic": topic}
+
+    @staticmethod
+    def _undo_gateway_handler(_name: str, args: dict) -> dict:
+        if str(args.get("action", "")).lower().strip() == "list":
+            return {"verified": True, "history": undo_stack.history()}
+        return {"result": undo_stack.undo_last()}
+
+    def _shutdown_gateway_handler(self, _name: str, _args: dict) -> dict:
+        if self._loop is None or self._loop.is_closed():
+            return {"error": "MAX shutdown is unavailable because its event loop is not running."}
+        asyncio.run_coroutine_threadsafe(self._shutdown_after_approval(), self._loop)
+        return {"verified": True, "result": "MAX shutdown was scheduled."}
+
+    async def _shutdown_after_approval(self) -> None:
+        await self._save_session_summary()
+        if self.session:
+            try:
+                await self.session.send_client_content(
+                    turns={"role": "user", "parts": [{"text": "Say a brief natural goodbye to the user."}]},
+                    turn_complete=True,
+                )
+            except Exception:
+                pass
+        await asyncio.sleep(1.5)
+        import os as _os
+        _os._exit(0)
         self.ui.wake_get_state   = self._wake_state       # () -> dict
         self.ui.on_wake_toggle   = self._ui_wake_toggle   # (enable: bool) -> str
         self.ui.on_wake_manual   = self._ui_wake_manual   # () -> toggle awake/asleep
@@ -552,7 +687,7 @@ class MaxLive:
         self.ui.on_audio_device_change = self._on_audio_device_change
 
     def _dashboard_snapshot(self) -> dict:
-        return {"agents": len(self._agent_registry.list_all()), "queued": self._task_queue.size(), "capacity": self._task_queue.max_capacity}
+        return {"tools": self._live_gateway.count + self._mcp_adapter.count}
 
     # ── Wake word: state machine ─────────────────────────────────────────────
 
@@ -809,7 +944,7 @@ class MaxLive:
         self.ui.write_log(f"ERR: {tool_name} — {short}")
         self.speak(f"Sir, {tool_name} encountered an error. {short}")
 
-    def _build_config(self) -> types.LiveConnectConfig:
+    def _build_config(self) -> "types.LiveConnectConfig":
         from datetime import datetime
 
         # Load customization from config
@@ -863,7 +998,7 @@ class MaxLive:
                 TOOL_DECLARATIONS
                 + self._action_registry.get_tool_declarations()
                 + self._plugin_registry.get_tool_declarations()
-                + self._agent_registry.get_all_tool_definitions()
+                + self._mcp_adapter.refresh()
             )}],
             # Hand back the handle captured from the last session_resumption
             # update. `handle=None` is exactly the old behaviour (ask for
@@ -894,172 +1029,35 @@ class MaxLive:
             cfg["proactivity"] = types.ProactivityConfig(proactive_audio=True)
         return types.LiveConnectConfig(**cfg)
 
-    async def _execute_tool(self, fc) -> types.FunctionResponse:
+    async def _execute_tool(self, fc) -> "types.FunctionResponse":
         name = fc.name
         args = dict(fc.args or {})
 
-        _logged_args = dict(args)
-        print(f"[MAX] 🔧 {name}  {_logged_args}")
+        print(f"[MAX] 🔧 {name} (argument names: {', '.join(sorted(args))})")
         self.ui.set_state("THINKING")
-
-        if name == "save_memory":
-            category = args.get("category", "notes")
-            key      = args.get("key", "")
-            value    = args.get("value", "")
-            if key and value:
-                update_memory({category: {key: {"value": value}}})
-                print(f"[Memory] 💾 save_memory: {category}/{key} = {value}")
-            if not self.ui.muted:
-                self.ui.set_state("LISTENING")
-            return types.FunctionResponse(
-                id=fc.id, name=name,
-                response={"result": "ok", "silent": True}
-            )
 
         loop   = asyncio.get_event_loop()
         result = "Done."
 
         try:
-            if name == "recall_memory":
-                # Local file search: no network, no second model. Kept out of
-                # the executor deliberately — it is a dictionary scan over a few
-                # hundred short strings, and a thread hop would cost more than
-                # the work itself.
-                result = search_memory(args.get("query", ""), limit=8)
+            if self._mcp_adapter.has(name):
+                result = await loop.run_in_executor(
+                    None,
+                    lambda: self._mcp_adapter.execute(name, args, task_id=str(fc.id or "")),
+                )
 
-            elif name == "undo":
-                if str(args.get("action", "")).lower().strip() == "list":
-                    items = undo_stack.history()
-                    result = ("Things I can undo, most recent first:\n"
-                              + "\n".join(f"{i+1}. {t}" for i, t in enumerate(items))
-                              ) if items else "I have not changed anything I can undo yet."
-                else:
-                    result = await loop.run_in_executor(None, undo_stack.undo_last)
-
-            elif name == "get_swarm_agents":
-                cluster = str(args.get("cluster", "all")).lower().strip()
-                result = self._agent_registry.get_swarm_summary(cluster=cluster)
-                self.ui.show_content("33-AGENT SWARM", result)
-
-            elif name == "screen_process":
-                import time as _t_mod
-                _now = _t_mod.monotonic()
-                _cooldown = 4.0  # seconds — covers echo window after speaking ends
-                if self._vision_busy or (_now - self._vision_last_time) < _cooldown:
-                    _wait = max(0, _cooldown - (_now - self._vision_last_time))
-                    print(f"[Vision] ⏳ Cooldown active ({_wait:.1f}s remaining) — ignoring duplicate call")
-                    result = "Vision is still processing the previous request. I will not call this again."
-                else:
-                    self._vision_busy      = True
-                    self._vision_last_time = _now
-                    angle     = args.get("angle", "screen").lower()
-                    user_text = args.get("text", "What do you see?")
-                    if angle == "camera":
-                        img_b, mime_t = await loop.run_in_executor(None, _capture_camera)
-                        self.ui.start_camera_stream()
-                        self._vision_cam_active = True
-                        print(f"[Vision] 📷 Camera: {len(img_b):,} bytes")
-                        _stall = "camera"
-                    else:
-                        img_b, mime_t = await loop.run_in_executor(None, _capture_screen)
-                        print(f"[Vision] 🖥️  Screen: {len(img_b):,} bytes")
-                        _stall = "screen"
-                    self._pending_vision = (img_b, mime_t, user_text, angle)
-                    result = (
-                        f"[VISION_ACTIVE] {_stall.capitalize()} captured. "
-                        f"Immediately say ONE short natural sentence in the user's own language, "
-                        f"telling them you are looking at their {_stall} right now. "
-                        f"Do NOT describe or guess content — the actual image arrives in the NEXT message."
-                    )
-
-            elif name == "close_camera":
-                self.ui.stop_camera_stream()
-                result = "Camera closed."
-
-            elif name == "system_status":
-                r = await loop.run_in_executor(None, get_system_status)
-                result = str(r)
-
-            elif name == "manage_monitor":
-                action = args.get("action", "").lower().strip()
-                topic  = args.get("topic", "").strip()
-                if action == "add" and topic:
-                    result = await asyncio.to_thread(add_monitor, topic)
-                elif action == "remove" and topic:
-                    result = await asyncio.to_thread(remove_monitor, topic)
-                elif action == "list":
-                    topics = await asyncio.to_thread(list_monitors)
-                    result = ("Monitoring: " + ", ".join(topics)) if topics else "No topics are being monitored."
-                else:
-                    result = "Specify action (add/remove/list) and a topic."
-
-            elif name == "shutdown_max":
-                self.ui.write_log("SYS: Shutdown requested.")
-                async def _do_shutdown():
-                    await self._save_session_summary()
-                    if self.session:
-                        try:
-                            await self.session.send_client_content(
-                                turns={"role": "user", "parts": [{"text": "Say a brief natural goodbye to the user."}]},
-                                turn_complete=True,
-                            )
-                        except Exception:
-                            pass
-                    await asyncio.sleep(1.5)
-                    import os as _os
-                    _os._exit(0)
-                asyncio.create_task(_do_shutdown())
-
-            elif self._action_registry.has(name):
-                # file_processor: fall back to the currently-uploaded file when none is given
+            elif self._live_gateway.has(name):
+                # Inline tools, actions, and plugins all share the same policy,
+                # approval, verification, and audit path.
                 if name == "file_processor" and not args.get("file_path") and self.ui.current_file:
                     args["file_path"] = self.ui.current_file
-                _ctx = {"player": self.ui, "speak": self.speak,
-                        "response": None, "session_memory": None}
-                r = await loop.run_in_executor(None, lambda: self._action_registry.run(name, args, _ctx))
-                result = r or "Done."
-                # web_search: mirror results to the on-screen content panel
-                if (name == "web_search" and r
-                        and not r.startswith("No results")
-                        and not r.startswith("Search failed")):
-                    _mode  = args.get("mode", "search")
-                    _query = args.get("query") or ", ".join(args.get("items", []))
-                    _label = f"{_mode.upper()} — {_query[:38]}" if _query else _mode.upper()
-                    self.ui.show_content(_label, r)
-
-            elif self._agent_registry.get(name):
-                agent = self._agent_registry.get(name)
-                from agents.base import AgentInput
-                agent_input = AgentInput(
-                    task_id=f"task_{int(time.time())}",
-                    task_description=args.get("task_description", str(args)),
-                    parameters=args,
-                )
-                output = await loop.run_in_executor(None, agent.run, agent_input)
-                result = output.result if output.success else f"Agent error: {output.error}"
-
-            elif self._plugin_registry.has(name):
-                r = await loop.run_in_executor(
+                result = await loop.run_in_executor(
                     None,
-                    lambda: self._plugin_registry.run(name, args, player=self.ui, session_memory=None)
+                    lambda: self._live_gateway.execute(name, args, task_id=str(fc.id or "")),
                 )
-                result = r or "Done."
 
             else:
-                from core.reflex.intent_router import LaneType
-                from agents.base import AgentInput
-                intent = self._intent_router.route(name, args)
-                if intent.lane == LaneType.LANE_B and self._agent_registry.get(intent.target_agent):
-                    agent = self._agent_registry.get(intent.target_agent)
-                    agent_input = AgentInput(
-                        task_id=f"task_{int(time.time())}",
-                        task_description=args.get("task_description", str(args)),
-                        parameters=args,
-                    )
-                    output = await loop.run_in_executor(None, agent.run, agent_input)
-                    result = output.result if output.success else f"Agent error: {output.error}"
-                else:
-                    result = f"Unknown tool: {name}"
+                result = f"Unknown tool: {name}"
 
         except Exception as e:
             result = f"Tool '{name}' failed: {e}"
@@ -1069,7 +1067,7 @@ class MaxLive:
         if not self.ui.muted:
             self.ui.set_state("LISTENING")
 
-        print(f"[MAX] 📤 {name} → {str(result)[:80]}")
+        print(f"[MAX] 📤 {name} returned; tool output omitted from console log")
         return types.FunctionResponse(
             id=fc.id, name=name,
             response={"result": result}

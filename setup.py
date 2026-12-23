@@ -153,7 +153,7 @@ def _run_setuptools() -> None:
     setup(
         name="cyberblack-ai-agent-max",
         version="3.1.0",
-        description="CyberBlack AI-agent MAX: High-Reliability Autonomous Desktop Agent Swarm & Voice AI",
+        description="CyberBlack MAX voice-enabled desktop assistant",
         long_description=(
             (ROOT_DIR / "README.md").read_text(encoding="utf-8")
             if (ROOT_DIR / "README.md").exists()
@@ -165,7 +165,6 @@ def _run_setuptools() -> None:
         author="CyberBlack & MAX Autonomous Systems",
         packages=find_packages(
             include=[
-                "agents*",
                 "core*",
                 "actions*",
                 "dashboard*",
@@ -174,9 +173,14 @@ def _run_setuptools() -> None:
                 "workers*",
                 "tools*",
                 "skills*",
+                "mcp*",
             ]
         ),
         python_requires=">=3.11",
+        data_files=[
+            ("config", [str(ROOT_DIR / "config" / "mcp_servers.yaml")]),
+            (".", ["THIRD_PARTY_NOTICES.md"]),
+        ],
         entry_points={
             "console_scripts": [
                 "cyberblack-max=main:main",

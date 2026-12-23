@@ -2,8 +2,7 @@
 MAX-AGENT Capability Registry
 ==============================
 
-Extends the action and agent discovery system into a comprehensive
-CapabilityRegistry.
+Provides a typed registry for executable tool capabilities.
 
 Each capability declares:
   - Canonical name and human-readable description
@@ -91,55 +90,6 @@ _DEFAULT_ACTION_METADATA: dict[str, dict[str, Any]] = {
         "verification": "scheduler_lookup",
         "postcondition": "reminder scheduled with host",
     },
-    "calendaragent": {
-        "resources": ["calendar"],
-        "idempotency": IdempotencyClass.NON_IDEMPOTENT,
-        "risk": RiskLevel.MEDIUM,
-        "verification": "calendar_event_exists",
-        "postcondition": "calendar event confirmed",
-    },
-    "emailagent": {
-        "resources": ["network", "email_account"],
-        "idempotency": IdempotencyClass.NON_IDEMPOTENT,
-        "risk": RiskLevel.HIGH,
-        "verification": "provider_receipt",
-        "postcondition": "email sent or drafted",
-    },
-    "codingagent": {
-        "resources": ["filesystem"],
-        "idempotency": IdempotencyClass.NON_IDEMPOTENT,
-        "risk": RiskLevel.MEDIUM,
-        "verification": "file_exists",
-        "postcondition": "code written to allowed workspace",
-    },
-    "computeruseagent": {
-        "resources": ["display", "mouse", "keyboard"],
-        "idempotency": IdempotencyClass.NON_IDEMPOTENT,
-        "risk": RiskLevel.HIGH,
-        "verification": "ui_state",
-        "postcondition": "target element interacted with",
-    },
-    "desktopagent": {
-        "resources": ["display", "os.window"],
-        "idempotency": IdempotencyClass.NON_IDEMPOTENT,
-        "risk": RiskLevel.MEDIUM,
-        "verification": "window_state",
-        "postcondition": "window manipulated",
-    },
-    "fileorganizer": {
-        "resources": ["filesystem"],
-        "idempotency": IdempotencyClass.NON_IDEMPOTENT,
-        "risk": RiskLevel.MEDIUM,
-        "verification": "file_exists",
-        "postcondition": "files moved or organized",
-    },
-    "securitygate": {
-        "resources": ["security_policy"],
-        "idempotency": IdempotencyClass.READ_ONLY,
-        "risk": RiskLevel.LOW,
-        "verification": "read_only",
-        "postcondition": "risk evaluation completed",
-    },
 }
 
 
@@ -155,8 +105,6 @@ class CapabilityEntry:
     base_risk_level: RiskLevel = RiskLevel.MEDIUM
     verification_method: str = "none"
     handler: Optional[Callable] = None
-    is_agent: bool = False
-    agent_class: Optional[str] = None
     enabled: bool = True
 
     def to_tool_declaration(self) -> dict[str, Any]:
@@ -188,13 +136,13 @@ class CapabilityEntry:
 
 class CapabilityRegistry:
     """
-    Central registry for all executable capabilities (actions, plugins, agents).
+    Central registry for executable capabilities.
 
     Provides:
       - Capability registration and schema validation
       - Lookup by name, resource, and risk level
       - Scoped tool declaration generation (bounds LLM reasoning space)
-      - Bulk ingestion from ActionRegistry and AgentRegistry
+      - Bulk ingestion from ActionRegistry
     """
 
     _instance: Optional[CapabilityRegistry] = None
@@ -229,7 +177,7 @@ class CapabilityRegistry:
         """Register a new capability. Canonicalized to lowercase."""
         canonical = entry.name.lower()
         self._capabilities[canonical] = entry
-        logger.debug("Registered capability '%s' (risk=%s, agent=%s)", canonical, entry.base_risk_level.name, entry.is_agent)
+        logger.debug("Registered capability '%s' (risk=%s)", canonical, entry.base_risk_level.name)
 
     def get(self, name: str) -> Optional[CapabilityEntry]:
         """Look up capability by canonical name or alias."""
@@ -303,42 +251,7 @@ class CapabilityRegistry:
                 base_risk_level=meta.get("risk", RiskLevel.MEDIUM),
                 verification_method=meta.get("verification", "none"),
                 handler=rec.handler,
-                is_agent=False,
                 enabled=rec.valid,
-            )
-            self.register(entry)
-            count += 1
-
-        return count
-
-    def load_from_agent_registry(self, agent_registry: Any) -> int:
-        """
-        Bulk ingest agents from AgentRegistry.
-
-        Returns number of newly registered agent capabilities.
-        """
-        count = 0
-        agents = getattr(agent_registry, "_agents", {})
-        for name, agent in agents.items():
-            canonical = name.lower()
-            if canonical in self._capabilities:
-                continue
-
-            tool_def = agent.get_tool_definition()
-            meta = _DEFAULT_ACTION_METADATA.get(canonical, {})
-            entry = CapabilityEntry(
-                name=canonical,
-                description=tool_def.get("description", agent.description),
-                parameters=tool_def.get("parameters", {}),
-                declared_resources=meta.get("resources", ["agent"]),
-                idempotency_class=meta.get("idempotency", IdempotencyClass.NON_IDEMPOTENT),
-                postcondition_template=meta.get("postcondition"),
-                base_risk_level=meta.get("risk", RiskLevel.MEDIUM),
-                verification_method=meta.get("verification", "none"),
-                handler=agent.run,
-                is_agent=True,
-                agent_class=agent.__class__.__name__,
-                enabled=True,
             )
             self.register(entry)
             count += 1

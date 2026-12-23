@@ -18,31 +18,31 @@
  ╚═════╝   ╚═╝   ╚═════╝ ╚══════╝╚═╝  ╚═╝╚═════╝ ╚══════╝╚═╝  ╚═╝ ╚═════╝╚═╝  ╚═╝
 ```
 
-**AI-Powered Agent Platform**
+**Voice-enabled desktop assistant with tool integrations**
 
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![Gemini Live](https://img.shields.io/badge/Gemini-Live%20API-4285F4?style=flat-square&logo=google&logoColor=white)](https://ai.google.dev/)
 [![PyQt](https://img.shields.io/badge/UI-PyQt-41CD52?style=flat-square&logo=qt&logoColor=white)](https://riverbankcomputing.com/software/pyqt/)
-[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat-square)](https://github.com/ANONYMOUSworld112/MAX-AGENT)
-[![License](https://img.shields.io/badge/license-MIT-green?style=flat-square)](LICENSE)
+[![Platform](https://img.shields.io/badge/platform-coverage%20unverified-lightgrey?style=flat-square)](docs/platform-support.md)
+[![License](https://img.shields.io/badge/license-CC--BY--NC%204.0-blue?style=flat-square)](LICENSE)
 
 </div>
 
 ---
 
-## Meet MAX — Your AI-Agent Desktop Assistant
+## Meet MAX — Your Desktop Assistant
 
 > **MAX** *(Multi-Agent eXecution)* is the intelligent runtime that powers CyberBlack's autonomous desktop experience. Built on Google's **Gemini Live API**, MAX listens, understands, and acts — turning natural voice and text commands into real computer actions without writing a single line of code.
 
-MAX brings together a fleet of specialized AI agents across multiple mission-critical clusters — from code generation and DevOps, to browser control, system monitoring, and security enforcement. Everything runs locally on your machine through a sleek PyQt interface, with an optional real-time dashboard for deeper visibility.
+MAX combines a PyQt desktop interface, a Gemini Live voice session, discovered actions and plugins, configured MCP tools, and an optional local dashboard. The voice model uses Google's hosted API; the desktop interface and most local tools run on the user's machine.
 
-Whether you're automating repetitive desktop workflows, delegating software development tasks, or simply asking MAX to manage your calendar and email — it routes your intent through a dual-lane reflex engine, picks the right agent, executes the action, and reports back — all in real time.
+MAX routes declared tool calls through its live resolver and execution gateway. Complete desktop, calendar, email, and cross-platform acceptance has not been demonstrated in this checkout.
 
 <div align="center">
 
-| ⚡ Voice-First | 🤖 Multi-Agent | 🔒 Safety-First | 🖥️ Desktop-Native |
+| ⚡ Voice Interface | 🤖 Tool Integrations | 🔒 Gateway Controls | 🖥️ Desktop App |
 |:---:|:---:|:---:|:---:|
-| Gemini Live session | Specialized clusters | Guardrails & kill-switch | Windows · macOS · Linux |
+| Gemini Live API path | Registered tools | Partial gateway controls | Platform coverage unverified |
 
 </div>
 
@@ -80,14 +80,13 @@ On first launch, the desktop UI prompts for your **Gemini API key** and OS selec
 
 ## Table of Contents
 
-1. [Meet MAX](#meet-max--your-ai-agent-desktop-assistant)
+1. [Meet MAX](#meet-max--your-desktop-assistant)
 2. [Quick Start](#quick-start)
 3. [Executive Overview](#executive-overview)
 4. [Complete System Architecture](#complete-system-architecture)
    - [Live Application Flow](#live-application-flow)
-   - [Dual-Lane Intent Routing](#dual-lane-intent-routing)
+   - [Tool Resolution](#tool-resolution)
    - [Core Runtime Modules](#core-runtime-modules)
-   - [Agent Registry](#agent-registry)
    - [Perception and Verification](#perception-and-verification)
    - [User Interface and Dashboard](#user-interface-and-dashboard)
 5. [VJIT · CodeArena](#vjit--codearena)
@@ -99,11 +98,13 @@ On first launch, the desktop UI prompts for your **Gemini API key** and OS selec
 
 ## Executive Overview
 
-CyberBlack MAX is a Python desktop assistant for voice interaction and computer-based tasks. The current project combines a PyQt interface, a Gemini Live session, dynamically discovered actions and plugins, a registered set of specialized agents, and an optional local dashboard. The repository also contains modular runtime systems for task routing, memory, perception, verification, and tool execution; not every module is used by every entry point.
+CyberBlack MAX is a Python desktop assistant for voice interaction and computer-based tasks. The current project combines a PyQt interface, a Gemini Live session, dynamically discovered actions and plugins, configured MCP tools, and an optional local dashboard. The repository also contains modular systems for memory, perception, verification, and tool execution; not every module is used by every entry point.
 
-The primary entry point is `main.py`. It creates the desktop UI, starts a Gemini Live session, registers built-in tools, and routes incoming tool calls to inline handlers, discovered actions, plugins, or agents. The application can also start the local dashboard when its dependencies are available.
+The primary entry point is `main.py`. It creates the desktop UI, starts a Gemini Live session, registers built-in tools, and routes declared tools to gateway-backed inline handlers, discovered actions, plugins, or MCP servers. Unknown tool names fail closed. The application can also start the local dashboard when its dependencies are available.
 
 `ui.py` contains the PyQt interface and can be launched directly. Other top-level and package modules provide additional components for command handling, scheduling, safety, browser control, memory, and development workflows. Their presence in the repository does not imply that each component is active in the live voice path.
+
+**Version 3 cleanup (2026-12-23):** Removed the 33-agent runtime, its tool declarations, direct dispatch, fallback routing, and dashboard endpoint. Unknown tool names now fail closed. Built-in inline tools, discovered action/plugin handlers, and Freefall MCP tools use MAX's execution gateway. Freefall v0.3.0's stdio server is configured by default; its separately installed CLI and Windows preview client are not bundled here. No platform has passed MAX's full desktop acceptance suite. See the [Freefall integration](docs/architecture/FREEFALL_INTEGRATION.md), [execution pipeline](docs/architecture/EXECUTION_PIPELINE.md), and [platform evidence](docs/platform-support.md).
 
 ---
 
@@ -117,18 +118,18 @@ flowchart TD
     UI --> Main[Live session coordinator in main.py]
     Main --> Gemini[Gemini Live session]
     Gemini --> Calls[Function/tool calls]
-    Calls --> Inline[Inline handlers]
-    Calls --> Actions[Discovered actions in actions/]
-    Calls --> Plugins[Discovered plugins]
-    Calls --> Agents[Agent registry and routed agents]
+    Calls --> Gateway[Execution gateway]
+    Gateway --> Inline[Built-in inline tools]
+    Gateway --> Actions[Discovered actions and plugins]
+    Gateway --> MCP[Configured MCP tools]
     Main --> Dashboard[Optional local FastAPI dashboard]
 ```
 
-`main.py` builds tool declarations from the inline tools, `actions/*.py` modules, plugins, and registered agents. The action loader expects modules to provide a `TOOL` declaration. The plugin loader scans the `plugins/` directory. The current working tree has no plugin package files, so plugin discovery has no bundled plugin implementation to load by default.
+`main.py` builds tool declarations from inline tools, `actions/*.py` modules, plugins, and configured MCP servers. The action loader expects modules to provide a `TOOL` declaration. The plugin loader scans the `plugins/` directory. The current working tree has no plugin package files, so plugin discovery has no bundled plugin implementation to load by default.
 
-### Dual-Lane Intent Routing
+### Tool Resolution
 
-`core/reflex/intent_router.py` defines `ReflexIntentRouter`, which classifies tool calls as a **fast lane** or an **agent-task lane** and selects a target agent. `main.py` uses this router when a tool call does not match an inline handler, discovered action, registered agent, or plugin. The router's lane labels describe routing behaviour; this README makes no latency or performance guarantee.
+`main.py` resolves calls only against declared inline tools, discovered actions/plugins, and configured MCP tools. Unknown names return an error; they do not trigger secondary agent dispatch or arbitrary fallback routing.
 
 ### Core Runtime Modules
 
@@ -139,7 +140,7 @@ The `core/` package contains several related subsystems:
 | `action_loader.py` | Discovers and dispatches action modules that expose `TOOL` metadata |
 | `plugin_loader.py` | Discovers plugin modules and provides their tool declarations |
 | `contracts.py`, `events.py`, `hooks.py` | Shared request, result, event, and hook types |
-| `reflex/` | Intent routing, triage, and guardrail classes |
+| `reflex/` | Triage, LAYA reasoning, and guardrail classes |
 | `max_infra/` | Task lifecycle, queue, state database, locks, snapshots, vault, circuit breaker, watchdog, and data-boundary modules |
 | `memory/` | Context heap and token-budget utilities |
 | `perception/` | Screen capture, accessibility, browser DOM, text detection, UI detection |
@@ -148,20 +149,6 @@ The `core/` package contains several related subsystems:
 | `coding/`, `adapters/`, `scheduler.py`, `tool_registry.py` | Development, platform, scheduling, and modular-tool components |
 
 These modules have their own APIs. The live `main.py` flow directly uses selected components, including the reflex router and task queue; it does not route every action through every core module.
-
-### Agent Registry
-
-`agents/router.py` defines the default registry and groups agent classes into five clusters:
-
-| Cluster | Registered Agents |
-|---|---|
-| **Core reasoning** | `MasterOrchestrator`, `DecompositionPlanner`, `ValidationVerifier`, `ModelRouter`, `AdversarialCritic` |
-| **Software delivery** | `CodingAgent`, `CodeReviewer`, `TestWriter`, `DevOpsAgent`, `DBAgent`, `APIDesigner`, `DocWriter`, `DependencyMgr` |
-| **Productivity** | `EmailAgent`, `CalendarAgent`, `CommsAgent`, `ResearchAgent`, `FileOrganizer`, `NotesAgent`, `TaskTracker`, `MeetingPrep` |
-| **Safety and input** | `ComputerUseAgent`, `DesktopAgent`, `BrowserAgent`, `InputArbiter`, `SecurityGate`, `RecoveryEngine` |
-| **Infrastructure and health** | `SystemMonitorAgent`, `NetworkAgent`, `BackupAgent`, `UpdateAgent`, `PerformanceAgent`, `HealthCheck` |
-
-Agent tools are added to the live tool declarations by `main.py`; individual integrations still depend on their implementations and configuration.
 
 ### Perception and Verification
 
@@ -225,7 +212,6 @@ The repository includes safety-related code in:
 | `core/max_infra/kill_switch.py` | Emergency halt |
 | `core/max_infra/snapshot.py` | State snapshots |
 | `core/max_infra/data_boundary.py` | Data-boundary enforcement |
-| `agents/safety/` | Agent-level safety controls |
 
 These implement separate guardrail, confirmation, snapshot, credential, and input-control behaviours. Their presence should not be read as a guarantee that every operation passes through a single enforcement path.
 
@@ -236,7 +222,7 @@ These implement separate guardrail, confirmation, snapshot, credential, and inpu
 | `config/config.yaml` | Structured application defaults |
 | `config/api_keys.example.json` | Safe example — commit this, not the real one |
 | `config/api_keys.json` | Live keys written by setup UI — **Git-ignored** |
-| `config/mcp_servers.yaml` | Currently empty server map |
+| `config/mcp_servers.yaml` | Freefall stdio server and explicit risk tiers |
 | `vjit/config.example.yaml` | Disabled by default; no VJIT service integration |
 
 `core.config_loader` supports `.env`, environment values, and legacy JSON. `memory/config_manager.py` includes OS credential-store support, but the live `main.py` key-loading path is a separate direct JSON read.
@@ -249,9 +235,9 @@ These implement separate guardrail, confirmation, snapshot, credential, and inpu
 
 `requirements.txt` lists the runtime packages, including PyQt and audio dependencies, `google-genai`, browser automation, desktop-control and image libraries, FastAPI/Uvicorn, and platform-specific Windows packages. `pyproject.toml` configures setuptools as the build backend and requires Python **3.11** or newer.
 
-The GitHub Actions workflow in this checkout builds source and wheel distributions. The current working tree does not contain a `tests/` directory, so this README does not publish a test command, test count, or benchmark pass rate. Evaluation artifacts under `docs/evidence/` are stored records, not proof of results for the current working tree. The report-generation script expects `eval_results_45.json`, which is not present in this checkout.
+The GitHub Actions workflow in this checkout builds source and wheel distributions. The current tree includes focused gateway and MCP tests; see [TEST_STRATEGY.md](docs/testing/TEST_STRATEGY.md) and the [latest audit](docs/audit/FINAL_REPORT.md) for which checks were run before and after the runtime cleanup. Evaluation artifacts under `docs/evidence/` are stored records, not proof of results for the current working tree.
 
-> **ℹ️ Note:** Package installation, application startup, browser downloads, CI, and tests were not run as part of this README update.
+> **ℹ️ Note:** Application startup, real browser tasks, and full desktop acceptance remain unverified.
 
 ---
 
@@ -265,12 +251,11 @@ MAX-AGENT/
 ├── pyproject.toml          # Build-system and package metadata
 ├── requirements.txt        # Runtime dependency list
 ├── actions/                # Built-in action handlers
-├── agents/                 # Agent classes and registry
 ├── config/                 # Shared defaults and safe configuration examples
 ├── core/                   # Shared runtime and infrastructure modules
 ├── dashboard/              # Optional local FastAPI dashboard
 ├── docs/evidence/          # Stored evaluation artifacts
-├── mcp/                    # MCP client code; no servers enabled by default
+├── mcp/                    # MCP client code and gateway adapter
 ├── memory/                 # File-backed memory and configuration helpers
 ├── scripts/                # Setup, demo, hardware, and report scripts
 ├── skills/                 # Declarative skills, including VJIT Java typing

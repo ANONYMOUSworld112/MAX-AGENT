@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "cyberblack-ai-agent-max"
 version = "3.0.0"
-description = "CyberBlack AI-agent MAX: High-Reliability Autonomous Desktop Agent Swarm"
+description = "CyberBlack MAX voice-enabled desktop assistant"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "CC-BY-NC-4.0"
@@ -33,4 +33,7 @@ filterwarnings = [
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["agents*", "core*", "actions*", "dashboard*", "ui*", "memory*", "workers*", "tools*", "skills*"]
+include = ["core*", "actions*", "dashboard*", "ui*", "memory*", "workers*", "tools*", "skills*", "mcp*"]
+
+[tool.setuptools.data-files]
+"config" = ["config/mcp_servers.yaml"]
