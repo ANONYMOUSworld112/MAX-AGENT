@@ -1,6 +1,9 @@
+import threading
+import time
+
 import pytest
 
-from core.contracts import ActionRequest, ChannelTrust, RiskLevel, VerificationOutcome
+from core.contracts import ActionRequest, ActionStatus, ChannelTrust, RiskLevel, VerificationOutcome
 from core.events import AuditWriter
 from core.gateway import ConfirmationRequiredError, ExecutionGateway, PolicyRejectionError
 
@@ -71,6 +74,17 @@ def test_full_access_executes_routine_actions_without_confirmation():
     gateway.shutdown()
 
 
+def test_full_access_keeps_package_install_behind_confirmation():
+    gateway = ExecutionGateway(full_access=True)
+    gateway.register_handler("pip_install", lambda _name, _params: {"verified": True})
+    request = ActionRequest(action="pip_install", risk_level=RiskLevel.MEDIUM,
+                           channel_trust=ChannelTrust.SEMI_TRUSTED)
+
+    with pytest.raises(ConfirmationRequiredError):
+        gateway.execute(request)
+    gateway.shutdown()
+
+
 def test_full_access_still_rejects_prohibited_actions():
     gateway = ExecutionGateway(full_access=True)
     gateway.register_action_risk("test_action", RiskLevel.PROHIBITED)
@@ -84,4 +98,62 @@ def test_full_access_still_rejects_prohibited_actions():
     with pytest.raises(PolicyRejectionError):
         gateway.execute(request)
 
+    gateway.shutdown()
+
+
+def test_cancelled_running_action_cannot_report_completed():
+    entered = threading.Event()
+    release = threading.Event()
+    gateway = ExecutionGateway(max_workers=1)
+    gateway.register_action_risk("slow_action", RiskLevel.LOW)
+
+    def slow_handler(_name, _params):
+        entered.set()
+        release.wait(2)
+        return {"verified": True}
+
+    gateway.register_handler("slow_action", slow_handler)
+    results = []
+    action = ActionRequest(action="slow_action", risk_level=RiskLevel.LOW,
+                           channel_trust=ChannelTrust.TRUSTED)
+    worker = threading.Thread(target=lambda: results.append(gateway.execute(action)))
+    worker.start()
+    assert entered.wait(1)
+
+    queued_result = []
+    queued = ActionRequest(action="queued_action", risk_level=RiskLevel.LOW,
+                           channel_trust=ChannelTrust.TRUSTED)
+    gateway.register_handler("queued_action", lambda _name, _params: {"verified": True})
+    gateway.register_action_risk("queued_action", RiskLevel.LOW)
+    queued_worker = threading.Thread(target=lambda: queued_result.append(gateway.execute(queued)))
+    queued_worker.start()
+    deadline = time.monotonic() + 1
+    while time.monotonic() < deadline:
+        with gateway._lock:
+            if len(gateway._pending_futures) == 2:
+                break
+        time.sleep(0.005)
+    with gateway._lock:
+        assert len(gateway._pending_futures) == 2
+    gateway.cancel_pending()
+    release.set()
+    worker.join(2)
+    queued_worker.join(2)
+
+    assert results and results[0].status is ActionStatus.CANCELLED
+    assert results[0].success is False
+    assert queued_result and queued_result[0].status is ActionStatus.CANCELLED
+    gateway.shutdown()
+
+
+def test_emergency_stop_blocks_new_gateway_actions(monkeypatch):
+    monkeypatch.setattr("core.kill_switch.is_armed", lambda: False)
+    gateway = ExecutionGateway(full_access=True)
+    gateway.register_action_risk("test_action", RiskLevel.LOW)
+    gateway.register_handler("test_action", lambda _name, _params: {"verified": True})
+    request = ActionRequest(action="test_action", risk_level=RiskLevel.LOW,
+                           channel_trust=ChannelTrust.TRUSTED)
+
+    with pytest.raises(PolicyRejectionError, match="Emergency stop is engaged"):
+        gateway.execute(request)
     gateway.shutdown()

@@ -83,7 +83,6 @@ _RISK_TABLE: dict[str, RiskLevel] = {
     "save_memory": RiskLevel.MEDIUM,
     "set_reminder": RiskLevel.MEDIUM,
     "play_music": RiskLevel.MEDIUM,
-    "pip_install": RiskLevel.MEDIUM,
     "git_commit": RiskLevel.MEDIUM,
     "create_project": RiskLevel.MEDIUM,
     "close_app": RiskLevel.MEDIUM,
@@ -98,6 +97,9 @@ _RISK_TABLE: dict[str, RiskLevel] = {
     "kill_process": RiskLevel.HIGH,
     "system_setting": RiskLevel.HIGH,
     "run_code": RiskLevel.HIGH,
+    # Package installation changes the executable software environment and
+    # can run installer hooks; keep it behind the high-risk approval gate.
+    "pip_install": RiskLevel.HIGH,
 
     # CRITICAL — Irreversible system-level changes
     "format_drive": RiskLevel.PROHIBITED,

@@ -108,6 +108,17 @@ class VerificationOutcome(enum.Enum):
     UNKNOWN = "UNKNOWN"
 
 
+class ActionStatus(enum.Enum):
+    """Observable action lifecycle state, independent of verification outcome."""
+    REQUESTED = "REQUESTED"
+    ACCEPTED = "ACCEPTED"
+    RUNNING = "RUNNING"
+    COMPLETED = "COMPLETED"
+    FAILED = "FAILED"
+    CANCELLED = "CANCELLED"
+    UNKNOWN = "UNKNOWN"
+
+
 class ErrorClass(enum.Enum):
     """Error classification for recovery decisions (Master Spec Section 15)."""
     TRANSIENT = "TRANSIENT"         # Network timeout, temporary lock
@@ -279,6 +290,7 @@ class ActionResult:
     id: str = field(default_factory=_new_id)
     request_id: str = ""                     # FK to ActionRequest.id
     task_id: str = ""                        # FK to Task.id
+    status: ActionStatus = ActionStatus.UNKNOWN
     success: bool = False
     output: dict[str, Any] = field(default_factory=dict)
     error_class: Optional[ErrorClass] = None
@@ -290,6 +302,7 @@ class ActionResult:
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
+        d["status"] = self.status.value
         d["verification_outcome"] = self.verification_outcome.value
         if self.error_class:
             d["error_class"] = self.error_class.value
@@ -298,6 +311,8 @@ class ActionResult:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> ActionResult:
         data = dict(data)
+        if "status" in data and isinstance(data["status"], str):
+            data["status"] = ActionStatus(data["status"])
         if "verification_outcome" in data and isinstance(data["verification_outcome"], str):
             data["verification_outcome"] = VerificationOutcome(data["verification_outcome"])
         if data.get("error_class") and isinstance(data["error_class"], str):

@@ -33,6 +33,7 @@ from __future__ import annotations
 import logging
 import time
 import threading
+from concurrent.futures import CancelledError as FutureCancelledError
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Optional
@@ -40,6 +41,7 @@ from typing import Any, Callable, Optional
 from core.contracts import (
     ActionRequest,
     ActionResult,
+    ActionStatus,
     ChannelTrust,
     ErrorClass,
     RiskLevel,
@@ -92,6 +94,11 @@ class ConfirmationRequiredError(ExecutionGatewayError):
 
 class ExecutionTimeoutError(ExecutionGatewayError):
     """Raised when action execution exceeds its timeout."""
+    pass
+
+
+class ActionCancelledError(ExecutionGatewayError):
+    """Raised inside the worker when cancellation wins before handler start."""
     pass
 
 
@@ -168,6 +175,7 @@ class ExecutionGateway:
         self._confirmations = ConfirmationTracker()
         self._executor = ThreadPoolExecutor(max_workers=max_workers)
         self._pending_futures: set[Any] = set()
+        self._cancel_generation = 0
         self._default_timeout = default_timeout
         self.full_access = full_access_enabled() if full_access is None else full_access
         self._lock = threading.Lock()
@@ -195,8 +203,9 @@ class ExecutionGateway:
         self._confirmations.grant(request_id)
 
     def cancel_pending(self) -> int:
-        """Cancel submitted actions that have not started in the worker pool."""
+        """Invalidate queued work and prevent stale executions from reporting success."""
         with self._lock:
+            self._cancel_generation += 1
             futures = tuple(self._pending_futures)
         return sum(1 for future in futures if future.cancel())
 
@@ -214,12 +223,20 @@ class ExecutionGateway:
           7. Return result
         """
         start_time = time.monotonic()
+        with self._lock:
+            cancel_generation = self._cancel_generation
         if self.full_access:
             # Full access is a convenience for routine actions only. The
             # action's actual risk is resolved below; high/critical actions
             # retain their approval gate even when this switch is enabled.
             request = replace(request, channel_trust=ChannelTrust.TRUSTED)
         action = request.action
+
+        from core.kill_switch import is_armed as emergency_stop_armed
+        if not emergency_stop_armed():
+            reason = "Emergency stop is engaged; action was not started."
+            self._emit_event("action.rejected", request, reason=reason)
+            raise PolicyRejectionError(reason)
 
         # Step 1: Check handler exists
         handler = self._handlers.get(action)
@@ -251,7 +268,13 @@ class ExecutionGateway:
         self._emit_event("action.started", request)
 
         try:
-            future = self._executor.submit(handler, action, request.parameters)
+            def run_handler() -> dict[str, Any]:
+                with self._lock:
+                    if cancel_generation != self._cancel_generation:
+                        raise ActionCancelledError("Action cancelled before it started")
+                return handler(action, request.parameters)
+
+            future = self._executor.submit(run_handler)
             with self._lock:
                 self._pending_futures.add(future)
             try:
@@ -260,6 +283,20 @@ class ExecutionGateway:
                 with self._lock:
                     self._pending_futures.discard(future)
             duration_ms = (time.monotonic() - start_time) * 1000
+
+            with self._lock:
+                cancelled = cancel_generation != self._cancel_generation
+            if cancelled:
+                result = ActionResult(
+                    request_id=request.id,
+                    task_id=request.task_id,
+                    status=ActionStatus.CANCELLED,
+                    error_message="Action was interrupted; its result was discarded.",
+                    verification_outcome=VerificationOutcome.UNKNOWN,
+                    duration_ms=duration_ms,
+                )
+                self._emit_event("action.cancelled", request, result=result)
+                return result
 
             with self._lock:
                 self._execution_count += 1
@@ -271,6 +308,9 @@ class ExecutionGateway:
             result = ActionResult(
                 request_id=request.id,
                 task_id=request.task_id,
+                status=(ActionStatus.COMPLETED if verified_success else
+                        ActionStatus.FAILED if v_report.outcome == VerificationOutcome.FAILURE else
+                        ActionStatus.UNKNOWN),
                 success=verified_success,
                 output=output if isinstance(output, dict) else {"result": str(output)},
                 verification_outcome=v_report.outcome,
@@ -299,6 +339,7 @@ class ExecutionGateway:
             result = ActionResult(
                 request_id=request.id,
                 task_id=request.task_id,
+                status=ActionStatus.FAILED,
                 success=False,
                 error_class=ErrorClass.TRANSIENT,
                 error_message=f"Action '{action}' timed out after {timeout}s",
@@ -310,11 +351,25 @@ class ExecutionGateway:
                 f"Action '{action}' exceeded timeout of {timeout}s"
             ) from None
 
+        except (ActionCancelledError, FutureCancelledError) as exc:
+            duration_ms = (time.monotonic() - start_time) * 1000
+            result = ActionResult(
+                request_id=request.id,
+                task_id=request.task_id,
+                status=ActionStatus.CANCELLED,
+                error_message=str(exc) or "Action was cancelled before it started.",
+                verification_outcome=VerificationOutcome.UNKNOWN,
+                duration_ms=duration_ms,
+            )
+            self._emit_event("action.cancelled", request, result=result)
+            return result
+
         except Exception as exc:
             duration_ms = (time.monotonic() - start_time) * 1000
             result = ActionResult(
                 request_id=request.id,
                 task_id=request.task_id,
+                status=ActionStatus.FAILED,
                 success=False,
                 error_class=ErrorClass.LOGIC,
                 error_message=str(exc),

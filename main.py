@@ -428,6 +428,7 @@ class MaxLive:
         from core.gateway import ExecutionGateway
         from core.contracts import RiskLevel
         from core.access_mode import full_access_enabled
+        from core.kill_switch import WatchdogHotkeyListener
 
         self.ui             = ui
         self._asst_name     = "JARVI    S"   # updated each session from config
@@ -445,6 +446,7 @@ class MaxLive:
         self._vision_busy          = False   # True while a vision capture/inject cycle is in flight
         self._interrupted          = False   # True while draining audio after user interrupt
         self._active_tool_task: asyncio.Task | None = None
+        self._emergency_hotkey = WatchdogHotkeyListener(on_trigger=self._emergency_stop)
         self._current_speech_text: str = ""    # Live transcript of what MAX is currently speaking
         self._last_completed_speech: str = ""  # Last completed turn spoken by MAX
         self._pending_text_commands: list[str] = []
@@ -685,6 +687,13 @@ class MaxLive:
         self.ui.on_interrupt           = self.interrupt
         self.ui.on_voice_change        = self._on_voice_change
         self.ui.on_audio_device_change = self._on_audio_device_change
+        self._emergency_hotkey.start()
+
+    def _emergency_stop(self) -> None:
+        """Local emergency path: disarm actions, then run the normal stop path."""
+        from core.kill_switch import trigger_kill_switch
+        trigger_kill_switch("Local emergency hotkey activated")
+        self.interrupt()
 
     def _dashboard_snapshot(self) -> dict:
         return {"tools": self._live_gateway.count + self._freefall_adapter.count}
@@ -896,6 +905,11 @@ class MaxLive:
         self._interrupted = True
         self._pending_text_commands.clear()
         confirm_gate.resolve(False)
+        try:
+            from actions.computer_control import release_held_input
+            release_held_input()
+        except Exception as exc:
+            self.ui.write_log(f"SYS: Could not release desktop input: {exc}")
         gateway = getattr(self, "_execution_gateway", None)
         if gateway is not None:
             cancelled = gateway.cancel_pending()

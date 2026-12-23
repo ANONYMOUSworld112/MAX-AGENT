@@ -32,7 +32,7 @@
 | Secret values enter audit records | Recursive sanitizer runs before gateway audit storage | Legacy logs still need complete redaction review |
 | Tool result is mistaken for task success | Missing postcondition evidence becomes UNKNOWN | Some handlers lack independent postcondition evidence |
 | Prompt injection asks MAX to send, delete, or modify | High-risk actions require approval even when `MAX_FULL_ACCESS=1`; unknown tools fail closed | Taint integration and prompt-injection tests are incomplete; this remains an application-level trust boundary |
-| Desktop control continues after interruption | Existing interrupt and kill-switch infrastructure | Freefall cancellation, input release, and user takeover are not integrated or tested end to end |
+| Desktop control continues after interruption | Gateway cancellation generation suppresses stale results; emergency hotkey disarms new gateway actions; common held keys and mouse buttons are released | A running non-cooperative handler may continue its side effect; Freefall and user-takeover behavior still need real-host validation |
 | Plugin settings are reset during migration | Existing config store and plugin loader are retained | No installed plugins/settings were available for comparison |
 
 ## Required next controls

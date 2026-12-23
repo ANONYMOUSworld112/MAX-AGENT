@@ -2,14 +2,15 @@
 
 ## Current automated evidence
 
-The suite covers gateway policy, audit redaction, action/plugin adapters, and the direct Freefall control integration. Freefall transport tests use a fake local endpoint and never capture or control the real desktop.
+The suite covers gateway policy, audit redaction, action/plugin adapters, direct Freefall control, cancellation generations, emergency-stop denial, and common input release. Freefall transport tests use a fake local endpoint and never capture or control the real desktop.
 
-Validated on Windows with Python 3.11:
+Latest local validation:
 
-- `python -m pytest -q tests` — run after the direct-control changes.
-- `python -m compileall -q main.py core dashboard ui.py tests`.
-- `python -c "import main; print('main import: ok')"`.
+- `py -m pytest -q` — 27 passed.
+- `py -m compileall -q core actions main.py` — passed.
 - `git diff --check`.
+
+These are unit and syntax results. No live Freefall runtime, held-input desktop session, real emergency-hotkey session, or user-takeover test was available in this environment.
 
 ## Required test groups
 

@@ -40,6 +40,34 @@ _BASE         = _base_dir()
 _CONFIG_PATH  = _BASE / "config" / "api_keys.json"
 _MEMORY_PATH  = _BASE / "memory" / "long_term.json"
 _TYPE_LOCK = threading.Lock()
+_INPUT_STATE_LOCK = threading.Lock()
+_INPUT_CANCEL_GENERATION = 0
+
+
+def release_held_input() -> None:
+    """Cancel ongoing cooperative typing and release common held inputs."""
+    global _INPUT_CANCEL_GENERATION
+    with _INPUT_STATE_LOCK:
+        _INPUT_CANCEL_GENERATION += 1
+    if not _PYAUTOGUI:
+        return
+    # PyAutoGUI press/hotkey normally release their own keys. These explicit
+    # releases cover an interrupted drag or a backend call that was cut short.
+    for key in ("ctrl", "alt", "shift", "win", "command", "option"):
+        try:
+            pyautogui.keyUp(key)
+        except Exception:
+            pass
+    for button in ("left", "middle", "right"):
+        try:
+            pyautogui.mouseUp(button=button)
+        except Exception:
+            pass
+
+
+def _input_cancelled(generation: int) -> bool:
+    with _INPUT_STATE_LOCK:
+        return generation != _INPUT_CANCEL_GENERATION
 
 def _load_config() -> dict:
     try:
@@ -201,6 +229,8 @@ def _type(text: str, interval: float = 0.005) -> str:
     _require_pyautogui()
     text = str(text or "")
     normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+    with _INPUT_STATE_LOCK:
+        generation = _INPUT_CANCEL_GENERATION
     # PyAutoGUI applies its global PAUSE after every key. Temporarily disable it
     # during this locked typing operation, then restore the app's setting.
     with _TYPE_LOCK:
@@ -209,16 +239,21 @@ def _type(text: str, interval: float = 0.005) -> str:
             if old_pause is not None:
                 pyautogui.PAUSE = 0
             for part in re.split(r"([\n\t])", normalized):
+                if _input_cancelled(generation):
+                    break
                 if part == "\n":
                     pyautogui.press("enter")
                 elif part == "\t":
                     pyautogui.press("tab")
                 elif part:
                     for segment in re.split(r"([^\x00-\x7f])", part):
-                        if not segment:
+                        if not segment or _input_cancelled(generation):
                             continue
                         if segment.isascii():
-                            pyautogui.typewrite(segment, interval=interval)
+                            for offset in range(0, len(segment), 32):
+                                if _input_cancelled(generation):
+                                    break
+                                pyautogui.typewrite(segment[offset:offset + 32], interval=interval)
                         else:
                             _send_unicode_windows(segment)
         finally:
@@ -272,8 +307,14 @@ def _move(x: int, y: int, duration: float = 0.3) -> str:
 
 def _drag(x1: int, y1: int, x2: int, y2: int, duration: float = 0.5) -> str:
     _require_pyautogui()
-    pyautogui.moveTo(x1, y1, duration=0.2)
-    pyautogui.dragTo(x2, y2, duration=duration, button="left")
+    try:
+        pyautogui.moveTo(x1, y1, duration=0.2)
+        pyautogui.dragTo(x2, y2, duration=duration, button="left")
+    finally:
+        try:
+            pyautogui.mouseUp(button="left")
+        except Exception:
+            pass
     return f"Dragged ({x1},{y1}) → ({x2},{y2})"
 
 

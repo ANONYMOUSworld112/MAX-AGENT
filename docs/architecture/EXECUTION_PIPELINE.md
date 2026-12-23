@@ -14,11 +14,11 @@ User voice / text
        -> verification -> truthful status
 ```
 
-`core/live_gateway.py` retains action and plugin loader signatures while registering handlers with `ExecutionGateway`. `core/freefall_runtime.py` sends direct JSON-line operations to Freefall's owner-only local endpoint. It does not use an MCP client or server. Risky actions require HUD confirmation by default. `MAX_FULL_ACCESS=1` opts into prompt-free execution for allowed actions; prohibited actions remain blocked.
+`core/live_gateway.py` retains action and plugin loader signatures while registering handlers with `ExecutionGateway`. `core/freefall_runtime.py` sends direct JSON-line operations to Freefall's owner-only local endpoint. It does not use an MCP client or server. Risky actions require HUD confirmation by default. `MAX_FULL_ACCESS=1` can skip low- and medium-risk confirmations; high and critical actions remain gated, and prohibited actions remain blocked. Package installation is classified HIGH because installer hooks can change the host environment.
 
-MAX callers are classified as `SEMI_TRUSTED`. Low-risk calls can run without a prompt. Medium and high-risk calls require HUD approval by default. Critical calls require the trusted-channel typed confirmation unless full-access mode is explicitly enabled; prohibited calls are always rejected. Unknown capability names default to HIGH.
+MAX callers are classified as `SEMI_TRUSTED`. Low-risk calls can run without a prompt. Medium and high-risk calls require HUD approval by default. Critical calls require typed confirmation; full-access mode does not bypass that gate. Prohibited calls are always rejected. Unknown capability names default to HIGH.
 
-The Stop button clears queued text and audio, declines pending confirmations, cancels gateway jobs that have not started, interrupts the Gemini Live response, cancels the active tool coroutine, and sends a concurrent stop request to Freefall. Python cannot forcibly terminate a handler thread after that handler has started; those handlers must implement their own cancellation hooks. The gateway stop is best-effort for already-running local handlers.
+The Stop button clears queued text and audio, declines pending confirmations, advances the gateway cancellation generation, interrupts the Gemini Live response, cancels the active tool coroutine, releases common held input, and sends a concurrent stop request to Freefall. Queued work cannot start after its cancellation generation changes. A running handler result is marked `CANCELLED` and discarded if its generation became stale. Python cannot forcibly terminate a handler thread after that handler has started; those handlers still need cooperative cancellation hooks. The local emergency hotkey disarms new gateway actions before invoking the stop path.
 
 Gateway audit events sanitize arguments, risk, trust, decision reason, status, duration, and error classification. Tool output is not copied into gateway audit events.
 
@@ -28,7 +28,7 @@ An exception-free handler return does not prove a side effect's postcondition. `
 
 ## Remaining work
 
-- Desktop actions still need specific preconditions, postconditions, cooperative cancellation hooks, and held-input release handling.
+- Desktop actions still need specific preconditions, postconditions, cooperative cancellation hooks, and user-takeover detection. Common key and mouse releases are attempted on stop.
 - The Freefall direct control client is fake-endpoint tested; no live Freefall process was available for desktop acceptance.
 - Freefall observation JPEGs are not yet attached to Gemini as native image parts.
 - Interactive HUD approval, denial, and expiry paths still need UI tests.
