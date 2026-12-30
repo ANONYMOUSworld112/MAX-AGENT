@@ -75,19 +75,7 @@ Configure your Gemini API key when MAX asks for setup. Detailed and manual setup
 python main.py
 ```
 
-### CLI
 
-Activate `.venv` first (or use `.venv\Scripts\python.exe` on Windows / `.venv/bin/python` on macOS/Linux):
-
-```bash
-python friday_cli.py
-```
-
-### Optional dashboard
-
-The main runtime can start the local dashboard when its dependencies and configuration permit. The documented default is loopback at <code>127.0.0.1:8000</code>. Do not expose it to a network without reviewing authentication, transport security and deployment configuration.
-
----
 
 ## Project overview
 
@@ -250,22 +238,6 @@ Nine capabilities are declared:
 - <code>freefall_stop</code>
 - <code>freefall_set_mode</code>
 
-**Verified boundary from the audit:**
-
-| Check | Current status |
-|---|---|
-| MAX adapter and gateway routing | Implemented |
-| Capability declarations and dispatch | Mock-tested against fake local endpoints |
-| Live Freefall discovery on the audited machine | Not available; no local endpoint/runtime was present |
-| Live authentication | Not verified |
-| Live screen observation or desktop action | Not verified |
-| Real postcondition verification | Not verified |
-
-Freefall must be separately installed and running to provide its local owner-control endpoint. The adapter fails closed when endpoint or authentication data is unavailable. MAX currently exposes only its supported <code>dry-run</code> and <code>guide</code> modes; it does not bypass Freefall's own safety or consent checks. Screenshot JPEG bytes are not forwarded to Gemini because the current response does not provide the privacy/freshness evidence MAX requires.
-
-The latest upstream Freefall release checked for this README is [v0.4.0](https://github.com/walidboulanouar/freefall/releases/tag/v0.4.0), published 29 December 2026. Upstream describes Windows and Linux builds as previews. This upstream release status does not establish MAX's live compatibility.
-
-See [Direct Freefall Integration](docs/architecture/FREEFALL_INTEGRATION.md).
 
 ### TYPE_ONLY behaviour
 
