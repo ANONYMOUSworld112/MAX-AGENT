@@ -1,3 +1,14 @@
+```text
+CYBERBLACK-MAX // HUD EDITION
+ ██████╗██╗   ██╗██████╗ ███████╗██████╗ ██████╗ ██╗      █████╗  ██████╗██╗  ██╗
+██╔════╝╚██╗ ██╔╝██╔══██╗██╔════╝██╔══██╗██╔══██╗██║     ██╔══██╗██╔════╝██║ ██╔╝
+██║      ╚████╔╝ ██████╔╝█████╗  ██████╔╝██████╔╝██║     ███████║██║     █████╔╝
+██║       ╚██╔╝  ██╔══██╗██╔══╝  ██╔══██╗██╔══██╗██║     ██╔══██║██║     ██╔═██╗
+╚██████╗   ██║   ██████╔╝███████╗██║  ██║██████╔╝███████╗██║  ██║╚██████╗██║  ██╗
+ ╚═════╝   ╚═╝   ╚═════╝ ╚══════╝╚═╝  ╚═╝╚═════╝ ╚══════╝╚═╝  ╚═╝ ╚═════╝╚═╝  ╚═╝
+                                                                CYBERBLACK-MAX v3.0
+```
+
 # CyberBlack MAX
 
 <div align="center">
@@ -10,7 +21,7 @@
     <a href="docs/platform-support.md"><img src="https://img.shields.io/badge/Platform-readiness%20under%20validation-lightgrey?style=flat-square" alt="Platform readiness under validation" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-CC%20BY--NC%204.0-blue?style=flat-square" alt="CC BY-NC 4.0" /></a>
   </p>
-  <p><a href="#features">Features</a> · <a href="#architecture">Architecture</a> · <a href="#installation">Installation</a> · <a href="#integrations-and-verified-status">Integration status</a> · <a href="#screenshots">Screenshots</a></p>
+  <p><a href="#run-max">Run MAX</a> · <a href="#features">Features</a> · <a href="#architecture">Architecture</a> · <a href="#installation">Installation</a> · <a href="#integrations-and-verified-status">Integration status</a> · <a href="#screenshots">Screenshots</a></p>
 </div>
 
 > **MAX is built to turn natural-language instructions into useful desktop and development workflows.** It combines a PyQt desktop interface, a Gemini Live session, a tool execution gateway, discovered actions, browser automation and an optional direct integration with Freefall.
@@ -23,21 +34,57 @@
 
 ## Table of contents
 
+- [Run MAX](#run-max)
+  - [Quick start](#quick-start)
 - [Project overview](#project-overview)
 - [Features](#features)
-- [Quick start](#quick-start)
 - [Screenshots](#screenshots)
 - [Architecture](#architecture)
 - [Integrations and verified status](#integrations-and-verified-status)
 - [Safety and execution model](#safety-and-execution-model)
 - [Installation](#installation)
 - [Configuration](#configuration)
-- [Run MAX](#run-max)
 - [Tests and development](#tests-and-development)
 - [Repository structure](#repository-structure)
 - [Known limitations](#known-limitations)
 - [Documentation](#documentation)
 - [License and third-party software](#license-and-third-party-software)
+
+---
+
+## Run MAX
+
+### Quick start
+
+For Windows, use PowerShell with Python 3.11 or newer:
+
+```powershell
+git clone https://github.com/ANONYMOUSworld112/MAX-AGENT.git
+cd MAX-AGENT
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+python -m playwright install chromium firefox
+python main.py
+```
+
+Configure your Gemini API key when MAX asks for setup. The detailed Windows, macOS and Linux instructions are in [Installation](#installation). Keep `config/api_keys.json` private; Git ignores it.
+
+### Desktop / voice application
+
+```bash
+python main.py
+```
+
+### CLI
+
+```bash
+python friday_cli.py
+```
+
+### Optional dashboard
+
+The main runtime can start the local dashboard when its dependencies and configuration permit. The documented default is loopback at <code>127.0.0.1:8000</code>. Do not expose it to a network without reviewing authentication, transport security and deployment configuration.
 
 ---
 
@@ -95,24 +142,6 @@ The former 33-agent runtime and its fallback dispatch were removed during the Ve
 ### Developer and learning workflows
 
 MAX's prompt and tool architecture are intended to support coding assistance, debugging, software research and step-by-step teaching. The exact computer actions MAX can execute depend on the tools that are registered and configured in the running application. Do not assume that every package under <code>core/</code>, <code>skills/</code> or <code>workers/</code> is active in every runtime path.
-
----
-
-## Quick start
-
-For Windows, use PowerShell with Python 3.11 or newer:
-
-```powershell
-git clone https://github.com/ANONYMOUSworld112/MAX-AGENT.git
-cd MAX-AGENT
-py -3.11 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
-python -m playwright install chromium firefox
-python main.py
-```
-
-Configure your Gemini API key when MAX asks for setup. The detailed Windows, macOS and Linux instructions are in [Installation](#installation). Keep `config/api_keys.json` private; Git ignores it.
 
 ---
 
@@ -363,26 +392,6 @@ Do not copy real API keys, Freefall control tokens or other credentials into doc
 Freefall is a separate upstream application/runtime. Install it using the [official Freefall releases](https://github.com/walidboulanouar/freefall), start its application/brain, and confirm its owner-only local endpoint is available before trying MAX's Freefall tools. Keep Freefall's native authentication, consent and safety controls enabled.
 
 MAX does not bundle Freefall or install it as part of the default MAX dependency set.
-
----
-
-## Run MAX
-
-### Desktop / voice application
-
-```bash
-python main.py
-```
-
-### CLI
-
-```bash
-python friday_cli.py
-```
-
-### Optional dashboard
-
-The main runtime can start the local dashboard when its dependencies and configuration permit. The documented default is loopback at <code>127.0.0.1:8000</code>. Do not expose it to a network without reviewing authentication, transport security and deployment configuration.
 
 ---
 
