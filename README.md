@@ -56,19 +56,18 @@ CYBERBLACK-MAX // HUD EDITION
 
 ### Quick start
 
-For Windows, use PowerShell with Python 3.11 or newer:
+With Python 3.11 or newer installed:
 
-```powershell
+```bash
 git clone https://github.com/ANONYMOUSworld112/MAX-AGENT.git
 cd MAX-AGENT
-py -3.11 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
-python -m playwright install chromium firefox
+python setup.py
 python main.py
 ```
 
-Configure your Gemini API key when MAX asks for setup. The detailed Windows, macOS and Linux instructions are in [Installation](#installation). Keep `config/api_keys.json` private; Git ignores it.
+`python setup.py` handles the full one-step setup automatically: it creates `.venv` (unless a virtual environment is already active), upgrades `pip`, installs all dependencies from `requirements.txt`, installs Playwright's `chromium` and `firefox` browsers, and initializes `config/api_keys.json` and `.env` from their templates. `main.py` automatically switches into `.venv` when launched. On Windows, if `python` is not Python 3.11+, use `py -3.11 setup.py` and `py -3.11 main.py` (or `python3.11` on macOS/Linux).
+
+Configure your Gemini API key when MAX asks for setup. Detailed and manual setup instructions are in [Installation](#installation). Keep `config/api_keys.json` private; Git ignores it.
 
 ### Desktop / voice application
 
@@ -77,6 +76,8 @@ python main.py
 ```
 
 ### CLI
+
+Activate `.venv` first (or use `.venv\Scripts\python.exe` on Windows / `.venv/bin/python` on macOS/Linux):
 
 ```bash
 python friday_cli.py
@@ -326,7 +327,19 @@ git clone https://github.com/ANONYMOUSworld112/MAX-AGENT.git
 cd MAX-AGENT
 ```
 
-### 2. Create and activate a virtual environment
+### 2. One-command setup (recommended)
+
+```bash
+python setup.py
+```
+
+On Windows, use `py -3.11 setup.py` if your default `python` command is older than 3.11 (or `python3.11 setup.py` on Linux/macOS). This single command creates `.venv` if you are not already inside a virtual environment, upgrades `pip`, installs `requirements.txt`, downloads Playwright's `chromium` and `firefox` browsers, verifies core imports, and creates `config/api_keys.json` and `.env` from their templates if missing.
+
+Some native desktop actions require additional OS packages, permissions or runtime applications. Installing Python packages alone does not enable every platform-specific capability.
+
+### 3. Manual setup (alternative)
+
+If you prefer to create and populate the environment manually instead of running `python setup.py`:
 
 **Windows PowerShell**
 
@@ -334,6 +347,8 @@ cd MAX-AGENT
 py -3.11 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+python -m playwright install chromium firefox
 ```
 
 **Linux / macOS**
@@ -342,20 +357,13 @@ python -m pip install --upgrade pip
 python3.11 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
-```
-
-### 3. Install dependencies
-
-```bash
 python -m pip install -r requirements.txt
 python -m playwright install chromium firefox
 ```
 
-Some native desktop actions require additional OS packages, permissions or runtime applications. Installing Python packages alone does not enable every platform-specific capability.
-
 ### 4. Prepare the API configuration
 
-Copy the safe example configuration if the setup flow has not already created it:
+`python setup.py` creates `config/api_keys.json` automatically if it does not exist. For manual setups, copy the safe example configuration:
 
 **Windows PowerShell**
 
@@ -397,7 +405,7 @@ MAX does not bundle Freefall or install it as part of the default MAX dependency
 
 ## Tests and development
 
-Run the repository test suite from the project root:
+Run the repository test suite from the project root inside `.venv` (or activate `.venv` first):
 
 ```bash
 python -m pytest -q
