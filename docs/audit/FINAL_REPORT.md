@@ -1,5 +1,25 @@
 # MAX-AGENT + Freefall Implementation Report
 
+**Original audit date:** 2026-12-23 (Baseline `b6cf1b148c8f607255be7cd5df115706f73fd3c7`)  
+**Updated after full repair & acceptance pass:** 2026-12-30  
+**Readiness:** **Functional — Needs Hardening** (Windows 11 desktop core flows live-verified; external Freefall runtime, LAYA neural model, Google Calendar/Email credentials, and macOS/Linux validation remain blocked/unconfigured).
+
+> For full live execution logs, all 38-tool registry & CLI routing matrices (`29` ready, `9` Freefall gated), performance measurements, and defect-by-defect evidence from 2026-12-30, see [FINAL_ACCEPTANCE_REPORT.md](../evidence/acceptance/FINAL_ACCEPTANCE_REPORT.md) and screenshot [max-desktop-acceptance.png](../evidence/acceptance/max-desktop-acceptance.png).
+
+## L. 2026-12-30 Single-Core Modernization & Acceptance Update
+
+- **Single-Core Architecture Consolidation:** Consolidated `ConversationOrchestrator` (`core/conversation_orchestrator.py`), built `UnifiedToolCatalog` (`core/tool_catalog.py`) with availability probing and cached dashboard snapshots (~`9.3 ms/cycle`), added `ToolExecutionOutcome` (`core/contracts.py`), migrated `actions/dev_agent.py` -> `actions/project_builder.py`, deleted dead `[DEPRECATED] MARK XL` files (`core/installer.py`, `core/llm_client.py`), removed stale 33-agent memories, exposed `calendar`, `media_control`, and `terminal` (`-EncodedCommand` + cancellation + `TYPE_ONLY`), upgraded `memory_manager` with atomic `.bak` backups and secret rejection, hardened `browser_control` against unsafe URL schemes, framed untrusted web content, wired `LAYA_STATUS` / `FREEFALL_STATUS` & live UI telemetry, and validated `130` pytest tests + wheel `3.1.0` + DPI-aware live GUI & CLI launches.
+
+## K. 2026-12-30 Full Repair & Acceptance Summary
+
+- **Repaired runtime wiring & safety:** Restored orphaned UI callbacks in `main.py`, unified `core/kill_switch.py` <-> `core/max_infra/kill_switch.py` with native Win32 hotkey fallback, removed duplicate risk-table entries and added compound sub-action + sensitive website-entry confirmation escalation in `core/policy.py`, added `freefall_set_mode` live `observe` verification, fixed `CalendarWorker` SQLite handle leaks, fixed `desktop_control(action="stats")`, fixed `memory_manager.search_memory` snake_case lookup, enabled `"only"`/`"simply"` in `TypeOnlyGuard`, and migrated all action/core/dashboard modules off legacy plaintext `api_keys.json` reads onto DPAPI/keyring `get_gemini_key()` with `v1beta` `gemini-3.5-flash-lite` fallback.
+- **Live startup & workflows verified:** Launched real `python main.py` (window in `2.311s`, dashboard in `4.352s`, Gemini Live connected in `4.788s`, clean `WM_CLOSE` exit `0`), ran live `models/gemini-3.1-flash-live-preview` tool-call + response + interrupt round-trip, ran live `friday_cli.py` + `AgentLoop` (`get_time_date`), verified FastAPI + WebSocket auth on loopback, isolated Playwright Chromium navigation + literal form typing, real Notepad open/window listing, filesystem/terminal/coding sandbox, and 114 automated pytest cases + wheel build (`cyberblack_ai_agent_max-3.1.0-py3-none-any.whl`).
+- **Remaining gaps:** Freefall service absent on host (live `BLOCKED`, loopback TCP mock passed), LAYA package/weights absent (fallback active, neural `BLOCKED`), Google Calendar OAuth / SMTP email unconfigured, Gemini grounded web search returns quota `429` (DDG fallback active), and macOS/Linux untested.
+
+---
+
+## Original 2026-12-23 Baseline Record
+
 **Date:** 2026-12-23
 **Readiness:** Cleanup checkpoint; not production ready.
 **Baseline:** `b6cf1b148c8f607255be7cd5df115706f73fd3c7`

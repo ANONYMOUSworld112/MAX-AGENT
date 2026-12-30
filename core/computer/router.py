@@ -66,7 +66,10 @@ class ComputerProviderRouter:
 def browser_provider(_action: str, arguments: dict[str, Any]) -> str:
     """Return the selected browser backend from the same selector as the action."""
     verb = str(arguments.get("action", "")).lower()
-    if verb in {"open", "search"}:
+    if verb in {"open", "search", "go_to", "new_tab"}:
+        from actions.browser_control import _registry
+        if _registry.has(arguments.get("browser")):
+            return "playwright"
         return "native_browser"
     if verb in {"click", "smart_click"}:
         from core.firecrawl_client import FirecrawlClient

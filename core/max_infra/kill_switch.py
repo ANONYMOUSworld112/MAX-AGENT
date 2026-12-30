@@ -93,6 +93,7 @@ class KillSwitch:
         with self._state_lock:
             if self._tripped:
                 return  # already tripped
+            self._armed = False
             self._tripped = True
             self._reason = reason
             self._trip_event.set()

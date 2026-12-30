@@ -119,6 +119,17 @@ class ActionStatus(enum.Enum):
     UNKNOWN = "UNKNOWN"
 
 
+class ToolExecutionOutcome(enum.Enum):
+    """Normalized model/gateway outcome vocabulary distinguishing verified vs unverified work."""
+    SUCCESS_VERIFIED = "SUCCESS_VERIFIED"
+    SUCCESS_UNVERIFIED = "SUCCESS_UNVERIFIED"
+    FAILED = "FAILED"
+    CANCELLED = "CANCELLED"
+    BLOCKED = "BLOCKED"
+    UNAVAILABLE = "UNAVAILABLE"
+    TIMED_OUT = "TIMED_OUT"
+
+
 class ErrorClass(enum.Enum):
     """Error classification for recovery decisions (Master Spec Section 15)."""
     TRANSIENT = "TRANSIENT"         # Network timeout, temporary lock
@@ -300,10 +311,31 @@ class ActionResult:
     duration_ms: float = 0.0
     timestamp: str = field(default_factory=_now_utc)
 
+    @property
+    def normalized_outcome(self) -> ToolExecutionOutcome:
+        """Map status, error, and verification state into the canonical Phase-3 vocabulary."""
+        msg = (self.error_message or "").lower()
+        if self.status == ActionStatus.CANCELLED:
+            return ToolExecutionOutcome.CANCELLED
+        if self.error_class == ErrorClass.SECURITY or any(
+            tok in msg for tok in ("rejected by policy", "not permitted", "blocked")
+        ):
+            return ToolExecutionOutcome.BLOCKED
+        if "timed out" in msg or "exceeded timeout" in msg:
+            return ToolExecutionOutcome.TIMED_OUT
+        if any(tok in msg for tok in ("unavailable", "not available", "not installed", "not configured", "no handler registered")):
+            return ToolExecutionOutcome.UNAVAILABLE
+        if self.verification_outcome == VerificationOutcome.SUCCESS and (self.success or self.status == ActionStatus.COMPLETED):
+            return ToolExecutionOutcome.SUCCESS_VERIFIED
+        if self.status == ActionStatus.FAILED or self.verification_outcome == VerificationOutcome.FAILURE:
+            return ToolExecutionOutcome.FAILED
+        return ToolExecutionOutcome.SUCCESS_UNVERIFIED
+
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
         d["status"] = self.status.value
         d["verification_outcome"] = self.verification_outcome.value
+        d["normalized_outcome"] = self.normalized_outcome.value
         if self.error_class:
             d["error_class"] = self.error_class.value
         return d

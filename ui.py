@@ -1323,6 +1323,9 @@ class SetupOverlay(QWidget):
             QLineEdit:focus {{ border: 1px solid {C.PRI}; }}
         """)
         layout.addWidget(self._key_input)
+        self._setup_error = _lbl("", 8, color=C.RED, align=Qt.AlignmentFlag.AlignLeft)
+        self._setup_error.setWordWrap(True)
+        layout.addWidget(self._setup_error)
         layout.addSpacing(12)
 
         sep2 = QFrame(); sep2.setFrameShape(QFrame.Shape.HLine)
@@ -1364,6 +1367,9 @@ class SetupOverlay(QWidget):
         """)
         init_btn.clicked.connect(self._submit)
         layout.addWidget(init_btn)
+
+    def show_error(self, message: str):
+        self._setup_error.setText(message)
 
     def _sel(self, key: str):
         self._sel_os = key
@@ -3565,6 +3571,7 @@ class MainWindow(QMainWindow):
             heading.setStyleSheet(f"color: {C.TEXT}; background: transparent; border: none;")
             value = QLabel(value_text)
             value.setFont(QFont(_UI_FONT, 9))
+            value.setWordWrap(True)
             value.setStyleSheet(f"color: {C.TEXT_MED}; background: transparent; border: none;")
             col.addWidget(heading)
             col.addWidget(value)
@@ -3587,12 +3594,27 @@ class MainWindow(QMainWindow):
             try: data = self.get_dashboard_snapshot() or {}
             except Exception: data = {}
         count = data.get("tools")
+        total = data.get("tools_total")
         self._dashboard_values["tools"][0].setText(str(count) if count is not None else "—")
-        self._dashboard_values["tools"][1].setText("Registered tools" if count is not None else "Tool registry connecting")
+        tool_detail = (
+            f"{count} of {total} ready" if (count is not None and total is not None and total != count)
+            else "Available tools" if count is not None
+            else "Tool registry connecting"
+        )
+        self._dashboard_values["tools"][1].setText(tool_detail)
         self._dashboard_bars["tools"].setValue(100 if count else 0)
-        self._dashboard_queue.setText(f"Registered tool capabilities · {count if count is not None else '—'}")
+        self._dashboard_queue.setText(
+            f"Tool System · {count if count is not None else '—'}"
+            + (f" / {total} declared" if total is not None else "")
+            + f"\nBrowser · {data.get('browser', 'Unknown')}   Computer · {data.get('computer', 'Unknown')}"
+            + f"\nMemory · {data.get('memory', 'Ready')}   Reminders · {data.get('reminders', 'Active')}"
+        )
         os_name = {"Windows": "Windows", "Darwin": "macOS", "Linux": "Linux"}.get(_OS, _OS)
-        self._dashboard_runtime.setText(f"OS · {os_name}" + chr(10) + f"Uptime · {self._uptime_lbl.text().replace('UP  ', '')}" + chr(10) + f"Processes · {self._proc_lbl.text().replace('PROC  ', '')}")
+        self._dashboard_runtime.setText(
+            f"OS · {os_name}   Uptime · {self._uptime_lbl.text().replace('UP  ', '')}   Proc · {self._proc_lbl.text().replace('PROC  ', '')}"
+            f"\nAI · {data.get('ai', 'Standby')}   Voice · {data.get('voice', 'Idle')}"
+            f"\nLAYA · {data.get('laya', 'Fallback')}   Freefall · {data.get('freefall', 'Disconnected')}"
+        )
 
     def _toggle_camera_dashboard(self):
         if self._camera_running:
@@ -5015,10 +5037,10 @@ class MainWindow(QMainWindow):
             self._dashboard_status.setStyleSheet(f"color: {color}; background: {C.PANEL}; border: 1px solid {C.BORDER}; border-radius: 12px; padding: 0 12px;")
 
     def _check_config(self) -> bool:
-        if not API_FILE.exists(): return False
         try:
             d = json.loads(API_FILE.read_text(encoding="utf-8"))
-            return bool(d.get("gemini_api_key")) and bool(d.get("os_system"))
+            from memory.config_manager import is_configured
+            return bool(d.get("os_system")) and is_configured()
         except Exception:
             return False
 
@@ -5036,11 +5058,15 @@ class MainWindow(QMainWindow):
         self._overlay = ov
 
     def _on_setup_done(self, key: str, os_name: str):
-        os.makedirs(CONFIG_DIR, exist_ok=True)
-        API_FILE.write_text(
-            json.dumps({"gemini_api_key": key, "os_system": os_name}, indent=4),
-            encoding="utf-8",
-        )
+        try:
+            from memory.config_manager import save_api_keys
+            save_api_keys(key, os_name)
+        except Exception as exc:
+            self._ready = False
+            self._log.append_log(f"ERR: Secure API key save failed — {exc}")
+            if self._overlay:
+                self._overlay.show_error(f"Could not save API key: {exc}")
+            return
         self._ready = True
         if self._overlay:
             self._overlay.hide()

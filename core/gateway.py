@@ -206,9 +206,9 @@ class ExecutionGateway:
         """Register the policy risk for a trusted capability alias."""
         self._policy.register_action_risk(action, risk)
 
-    def get_action_risk(self, action: str) -> RiskLevel:
-        """Return a capability's base risk (unknown actions default to HIGH)."""
-        return self._policy.get_risk_level(action)
+    def get_action_risk(self, action: str, parameters: dict[str, Any] | None = None) -> RiskLevel:
+        """Return a capability's risk (unknown actions default to HIGH)."""
+        return self._policy.get_risk_level(action, parameters)
 
     def has_handler(self, action: str) -> bool:
         """Check if an action has a registered handler."""

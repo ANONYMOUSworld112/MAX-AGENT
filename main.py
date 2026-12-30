@@ -10,7 +10,7 @@ if _platform.system() == "Windows":
         def __init__(self, args, **kw):
             kw["creationflags"] = kw.get("creationflags", 0) | _subprocess.CREATE_NO_WINDOW
             kw.pop("startupinfo", None)   # drop any stale/shared STARTUPINFO
-            super().__init__(args, **                       kw)
+            super().__init__(args, **kw)
 
     _subprocess.Popen = _Popen
 
@@ -86,6 +86,26 @@ import traceback
 import uuid
 from datetime import datetime
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    import numpy as np
+    import sounddevice as sd
+    from google import genai
+    from google.genai import types
+    from core.contracts import RiskLevel
+    from core.freefall_runtime import FreefallGatewayAdapter
+    from core.gateway import ExecutionGateway
+    from core.live_gateway import LiveGatewayAdapter
+else:
+    np: Any = None
+    sd: Any = None
+    genai: Any = None
+    types: Any = None
+    RiskLevel: Any = None
+    ExecutionGateway: Any = None
+    FreefallGatewayAdapter: Any = None
+    LiveGatewayAdapter: Any = None
 
 from ui import MAXUI
 from memory.memory_manager import (
@@ -107,7 +127,8 @@ from actions.background_monitor import (
 )
 from actions.web_search        import _news as _fetch_news_sync
 from memory.config_manager     import (
-    get_brief_enabled, get_voice, get_wake_word_enabled, save_wake_word_enabled,    get_input_device, get_output_device,
+    get_brief_enabled, get_voice, get_wake_word_enabled, save_wake_word_enabled,
+    get_input_device, get_output_device,
 )
 from core.plugin_loader        import discover_plugins
 from core                      import undo as undo_stack
@@ -149,10 +170,15 @@ def _pcm_level(samples) -> float:
     """Map a block of int16 PCM samples to a 0.0–1.0 loudness level for the HUD
     waveform. Returns 0.0 on empty/invalid input so it can never raise."""
     try:
-        x = np.asarray(samples, dtype=np.float32)
+        if np is None:
+            import numpy as _np_mod
+            np_mod = _np_mod
+        else:
+            np_mod = np
+        x = np_mod.asarray(samples, dtype=np_mod.float32)
         if x.size == 0:
             return 0.0
-        rms = float(np.sqrt(np.mean(x * x)))
+        rms = float(np_mod.sqrt(np_mod.mean(x * x)))
     except Exception:
         return 0.0
     if rms <= _LEVEL_FLOOR:
@@ -161,17 +187,15 @@ def _pcm_level(samples) -> float:
 
 
 def _get_api_key() -> str:
-    try:
-        config = json.loads(API_CONFIG_PATH.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise RuntimeError(
-            "Gemini API configuration is missing or invalid. Please enter your key in MAX setup."
-        ) from exc
+    # The setup screen stores credentials in the OS keyring. Reading the JSON
+    # field here made every restart look unconfigured after secure storage
+    # correctly removed the legacy plaintext key.
+    from memory.config_manager import get_gemini_key
 
-    api_key = config.get("gemini_api_key") if isinstance(config, dict) else None
-    if not isinstance(api_key, str) or not api_key.strip():
+    api_key = get_gemini_key()
+    if not api_key:
         raise RuntimeError(
-            "Gemini API key is missing from config/api_keys.json. Please re-enter it in MAX setup."
+            "Gemini API key is missing from secure storage. Please enter it in MAX setup."
         )
     return api_key.strip()
 
@@ -441,11 +465,12 @@ class MaxLive:
         from core.kill_switch import WatchdogHotkeyListener
 
         self.ui             = ui
-        self._asst_name     = "JARVI    S"   # updated each session from config
+        self._asst_name     = "MAX"   # updated each session from config
         self.session              = None
         self.audio_in_queue       = None
         self.out_queue            = None
-        self._loop                     = None
+        self._loop                = None
+        self._bg_tasks: set[asyncio.Task[Any]] = set()
         self._is_speaking         = False
         self._speaking_lock       = threading.Lock()
         self._phone_active        = False   # True while phone mic is streaming; pauses PC mic
@@ -554,6 +579,7 @@ class MaxLive:
             "save_memory", self._save_memory_gateway_handler, RiskLevel.MEDIUM,
         )
         self._register_inline_gateway_handlers()
+        self._tool_catalog = self._build_tool_catalog()
 
         self.ui.get_dashboard_snapshot = self._dashboard_snapshot
 
@@ -566,6 +592,19 @@ class MaxLive:
         self._wake_sleep_timeout = WAKE_SLEEP_TIMEOUT
         # UI control surface for the Wake Word settings section.
         self.ui.wake_is_ready    = wake_is_ready          # () -> bool
+        self.ui.wake_get_state   = self._wake_state       # () -> dict
+        self.ui.on_wake_toggle   = self._ui_wake_toggle   # (enable: bool) -> str
+        self.ui.on_wake_manual   = self._ui_wake_manual   # () -> toggle awake/asleep
+        self.ui.on_wake_install  = self._ui_wake_install  # () -> (ok, msg)
+
+        # Wire UI event callbacks last, after all state and services are initialized
+        self.ui.on_text_command        = self._on_text_command
+        self.ui.on_mic_toggle          = self._on_mic_toggle
+        self.ui.on_remote_clicked      = self._make_remote_key
+        self.ui.on_interrupt           = self.interrupt
+        self.ui.on_voice_change        = self._on_voice_change
+        self.ui.on_audio_device_change = self._on_audio_device_change
+        self._emergency_hotkey.start()
 
     @staticmethod
     def _request_execution_confirmation(name: str, detail: str, run) -> str:
@@ -578,6 +617,17 @@ class MaxLive:
             run=lambda: (run(), "Capability finished")[1],
         )
 
+    def _build_tool_catalog(self):
+        from core.tool_catalog import UnifiedToolCatalog
+
+        return UnifiedToolCatalog.build(
+            inline_declarations=TOOL_DECLARATIONS,
+            action_registry=self._action_registry,
+            plugin_registry=self._plugin_registry,
+            freefall_adapter=self._freefall_adapter,
+            policy=self._execution_gateway._policy,
+        )
+
     @staticmethod
     def _save_memory_gateway_handler(_name: str, args: dict) -> dict:
         category = str(args.get("category", "notes")).strip()
@@ -585,7 +635,10 @@ class MaxLive:
         value = str(args.get("value", "")).strip()
         if not category or not key or not value:
             return {"error": "Memory category, key, and value are required."}
-        memory = update_memory({category: {key: {"value": value}}})
+        try:
+            memory = update_memory({category: {key: {"value": value}}})
+        except (ValueError, PermissionError) as exc:
+            return {"verified": False, "error": str(exc)}
         saved = (memory.get(category, {}).get(key, {}).get("value") == value)
         return {"verified": saved, "category": category, "key": key}
 
@@ -622,10 +675,10 @@ class MaxLive:
 
     def _laya_status_gateway_handler(self, _name: str, _args: dict) -> dict:
         engine = self._triage.engine
+        status_payload = engine.status_dict()
         return {
             "verified": True,
-            "status": engine.status,
-            "metrics": engine.metrics(),
+            **status_payload,
             "live_components": {
                 "priority_triage": "connected to persistent tool-task priority records",
                 "deterministic_guardrails": "not wired into the active gateway",
@@ -647,14 +700,18 @@ class MaxLive:
         self._vision_last_time = now
         angle = str(args.get("angle", "screen")).lower()
         user_text = str(args.get("text", "What do you see?"))
-        if angle == "camera":
-            image_bytes, mime_type = _capture_camera()
-            self.ui.start_camera_stream()
-            self._vision_cam_active = True
-            mode = "camera"
-        else:
-            image_bytes, mime_type = _capture_screen()
-            mode = "screen"
+        try:
+            if angle == "camera":
+                image_bytes, mime_type = _capture_camera()
+                self.ui.start_camera_stream()
+                self._vision_cam_active = True
+                mode = "camera"
+            else:
+                image_bytes, mime_type = _capture_screen()
+                mode = "screen"
+        except Exception:
+            self._vision_busy = False
+            raise
         self._pending_vision = (image_bytes, mime_type, user_text, angle)
         return {
             "verified": bool(image_bytes),
@@ -707,21 +764,57 @@ class MaxLive:
             except Exception:
                 pass
         await asyncio.sleep(1.5)
-        import os as _os
+        self.shutdown_cleanup()
         _os._exit(0)
-        self.ui.wake_get_state   = self._wake_state       # () -> dict
-        self.ui.on_wake_toggle   = self._ui_wake_toggle   # (enable: bool) -> str
-        self.ui.on_wake_manual   = self._ui_wake_manual   # () -> toggle awake/asleep
-        self.ui.on_wake_install  = self._ui_wake_install  # () -> (ok, msg)
 
-        # Wire UI event callbacks last, after all state and services are initialized
-        self.ui.on_text_command        = self._on_text_command
-        self.ui.on_mic_toggle          = self._on_mic_toggle
-        self.ui.on_remote_clicked      = self._make_remote_key
-        self.ui.on_interrupt           = self.interrupt
-        self.ui.on_voice_change        = self._on_voice_change
-        self.ui.on_audio_device_change = self._on_audio_device_change
-        self._emergency_hotkey.start()
+    def _spawn_bg_task(self, coro) -> asyncio.Task[Any]:
+        """Schedule a background coroutine with a strong reference and auto-discard."""
+        task = asyncio.create_task(coro)
+        self._bg_tasks.add(task)
+        task.add_done_callback(self._bg_tasks.discard)
+        return task
+
+    def shutdown_cleanup(self) -> None:
+        """Release background workers, hotkeys, camera, and state DB cleanly."""
+        try:
+            self._emergency_hotkey.stop()
+        except Exception:
+            pass
+        try:
+            loop = self._loop
+            tasks = [t for t in list(self._bg_tasks) if not t.done()]
+            if tasks:
+                def _cancel_tasks() -> None:
+                    for task in tasks:
+                        if not task.done():
+                            task.cancel()
+
+                if loop is not None and not loop.is_closed():
+                    loop.call_soon_threadsafe(_cancel_tasks)
+                else:
+                    _cancel_tasks()
+        except Exception:
+            pass
+        try:
+            self.ui.stop_camera_stream()
+        except Exception:
+            pass
+        try:
+            if self._wake_detector is not None:
+                self._wake_detector.stop()
+        except Exception:
+            pass
+        try:
+            if self._execution_gateway is not None:
+                self._execution_gateway.shutdown()
+        except Exception:
+            pass
+        try:
+            if self._task_state_db is not None:
+                self._task_state_db.close()
+                self._task_state_db = None
+        except Exception:
+            pass
 
     def _emergency_stop(self) -> None:
         """Local emergency path: disarm actions, then run the normal stop path."""
@@ -730,7 +823,36 @@ class MaxLive:
         self.interrupt()
 
     def _dashboard_snapshot(self) -> dict:
-        return {"tools": self._live_gateway.count + self._freefall_adapter.count}
+        catalog = getattr(self, "_tool_catalog", None)
+        if catalog is None:
+            catalog = self._build_tool_catalog()
+            self._tool_catalog = catalog
+        ff = self._freefall_adapter.status_snapshot(probe_live=False)
+        laya = self._triage.engine.status_dict()
+        browser_spec = catalog.get("browser_control")
+        comp_spec = catalog.get("computer_control")
+        non_ff_avail = sum(
+            1 for s in catalog.available_specs() if not s.name.startswith("freefall_")
+        )
+        ff_avail = len(ff.get("capabilities_available", []))
+        voice_state = (
+            "Muted" if getattr(self.ui, "muted", False)
+            else "Sleeping" if (self._wake_enabled and not self._awake)
+            else "Speaking" if self._is_speaking
+            else "Listening"
+        )
+        return {
+            "tools": non_ff_avail + ff_avail,
+            "tools_total": len(catalog.all_specs()),
+            "ai": "Connected" if self.session is not None else "Standby",
+            "voice": voice_state,
+            "browser": "Available" if (browser_spec and browser_spec.available) else "Unavailable",
+            "computer": "Available" if (comp_spec and comp_spec.available) else "Unavailable",
+            "memory": "Ready",
+            "reminders": "Active",
+            "laya": str(laya.get("mode", "fallback")).title(),
+            "freefall": "Connected" if ff.get("service_running") else "Disconnected",
+        }
 
     # ── Wake word: state machine ─────────────────────────────────────────────
 
@@ -909,23 +1031,28 @@ class MaxLive:
             self.wake(reason="microphone turned on")
 
     def _on_text_command(self, text: str):
+        self._interrupted = False
         self._type_only_guard.observe_user_text(text)
         # A typed message is an explicit direct interaction: wake MAX immediately
         if self._wake_enabled and not self._awake:
             self.wake(reason="text message")
 
-        if not self._loop or not self.session:
+        if not self._loop or self._loop.is_closed() or not self.session:
             self._pending_text_commands.append(text)
             self.ui.write_log("SYS: Connecting to MAX... command queued.")
             return
 
-        asyncio.run_coroutine_threadsafe(
-            self.session.send_client_content(
-                turns={"role": "user", "parts": [{"text": text}]},
-                turn_complete=True
-            ),
-            self._loop
-        )
+        try:
+            asyncio.run_coroutine_threadsafe(
+                self.session.send_client_content(
+                    turns={"role": "user", "parts": [{"text": text}]},
+                    turn_complete=True
+                ),
+                self._loop
+            )
+        except RuntimeError:
+            self._pending_text_commands.append(text)
+            self.ui.write_log("SYS: Connecting to MAX... command queued.")
 
     def set_speaking(self, value: bool):
         with self._speaking_lock:
@@ -1002,7 +1129,7 @@ class MaxLive:
             await asyncio.gather(stop_live_response(), stop_freefall())
             self.ui.write_log("SYS: Assistant work interrupted.")
 
-        asyncio.create_task(stop_everything())
+        self._spawn_bg_task(stop_everything())
 
     def drain_audio(self) -> int:
         """Drain queued audio playback chunks so speech cuts off immediately without breaking the next turn."""
@@ -1023,35 +1150,41 @@ class MaxLive:
         return drained
 
     def speak(self, text: str):
-        if not self._loop or not self.session:
+        if not self._loop or self._loop.is_closed() or not self.session:
             return
-        asyncio.run_coroutine_threadsafe(
-            self.session.send_client_content(
-                turns={"role": "user", "parts": [{"text": text}]},
-                turn_complete=True
-            ),
-            self._loop
-        )
+        try:
+            asyncio.run_coroutine_threadsafe(
+                self.session.send_client_content(
+                    turns={"role": "user", "parts": [{"text": text}]},
+                    turn_complete=True
+                ),
+                self._loop
+            )
+        except RuntimeError:
+            pass
 
-    def speak_error(self, tool_name: str, error: str):
+    def speak_error(self, tool_name: str, error: object):
         short = str(error)[:120]
         self.ui.write_log(f"ERR: {tool_name} — {short}")
         self.speak(f"Sir, {tool_name} encountered an error. {short}")
 
     def _build_config(self) -> "types.LiveConnectConfig":
-        from datetime import datetime
-
         # Load customization from config
         try:
-            _cfg = json.loads(open(API_CONFIG_PATH, encoding="utf-8").read())
+            _cfg = json.loads(API_CONFIG_PATH.read_text(encoding="utf-8"))
             self._asst_name = (_cfg.get("assistant_name") or "MAX").strip()
             _user_name = (_cfg.get("user_name") or "").strip()
         except Exception:
             self._asst_name = "MAX"
             _user_name = ""
 
+        from core.memory.token_budget import TokenBudgetCompressor
+
+        self._tool_catalog = self._build_tool_catalog()
         memory     = load_memory()
-        mem_str    = format_memory_for_prompt(memory)
+        mem_str    = TokenBudgetCompressor(max_budget=900).compress(
+            format_memory_for_prompt(memory)
+        )
         sys_prompt = _load_system_prompt()
 
         now      = datetime.now()
@@ -1088,12 +1221,7 @@ class MaxLive:
             output_audio_transcription={},
             input_audio_transcription={},
             system_instruction="\n".join(parts),
-            tools=[{"function_declarations": (
-                TOOL_DECLARATIONS
-                + self._action_registry.get_tool_declarations()
-                + self._plugin_registry.get_tool_declarations()
-                + self._freefall_adapter.declarations()
-            )}],
+            tools=[{"function_declarations": self._tool_catalog.declarations(include_unavailable=False)}],
             # Hand back the handle captured from the last session_resumption
             # update. `handle=None` is exactly the old behaviour (ask for
             # handles, start fresh), so the first connect of a run is unchanged.
@@ -1195,6 +1323,16 @@ class MaxLive:
                     task_status = "VERIFYING"
                 task_db.update_task_status(task_id, task_status, {"tool": name, "result_prefix": result[:80]})
 
+        except asyncio.CancelledError:
+            if task_db is not None:
+                try:
+                    task_db.update_task_status(task_id, "CANCELLED", {"tool": name, "reason": "interrupted"})
+                except Exception:
+                    pass
+            if not self.ui.muted:
+                self.ui.set_state("LISTENING")
+            raise
+
         except Exception as e:
             result = f"Tool '{name}' failed: {e}"
             if task_db is not None:
@@ -1235,6 +1373,14 @@ class MaxLive:
         print("[MAX] 🎤 Mic started")
         loop = asyncio.get_event_loop()
 
+        def _enqueue_audio_chunk(q, payload):
+            if q is None:
+                return
+            try:
+                q.put_nowait(payload)
+            except asyncio.QueueFull:
+                pass
+
         def callback(indata, frames, time_info, status):
             # ── Wake-word gate ───────────────────────────────────────────────
             # While asleep, the mic audio NEVER goes to Gemini (nothing is
@@ -1252,10 +1398,14 @@ class MaxLive:
                 max_speaking = self._is_speaking
             if not max_speaking and not self.ui.muted and not self._phone_active:
                 data = indata.tobytes()
-                loop.call_soon_threadsafe(
-                    self.out_queue.put_nowait,
-                    {"data": data, "mime_type": "audio/pcm"}
-                )
+                try:
+                    loop.call_soon_threadsafe(
+                        _enqueue_audio_chunk,
+                        self.out_queue,
+                        {"data": data, "mime_type": "audio/pcm"},
+                    )
+                except RuntimeError:
+                    pass
                 # Feed the live mic level to the HUD so the waveform reacts to
                 # the user's actual voice while listening. Purely cosmetic — any
                 # failure here must never disturb the mic.
@@ -1366,7 +1516,7 @@ class MaxLive:
                                     "SYS: Monthly API budget reached. New microphone audio is paused until the limit is changed."
                                 )
                             if self._dashboard:
-                                asyncio.create_task(self._dashboard.broadcast({
+                                self._spawn_bg_task(self._dashboard.broadcast({
                                     "type": "budget", "estimated_usd": round(estimate, 6),
                                     "cap_usd": self._budget.cap,
                                 }))
@@ -1406,7 +1556,7 @@ class MaxLive:
                                 self.ui.write_log(f"You: {full_in}")
                                 self._session_log.append(f"User: {full_in}")
                                 if self._dashboard:
-                                    asyncio.create_task(self._dashboard.broadcast({
+                                    self._spawn_bg_task(self._dashboard.broadcast({
                                         "type": "log", "speaker": "user",
                                         "text": full_in,
                                         "ts": datetime.now().isoformat(),
@@ -1419,7 +1569,7 @@ class MaxLive:
                                 self._session_log.append(f"{self._asst_name}: {full_out}")
                                 self._last_completed_speech = full_out
                                 if self._dashboard:
-                                    asyncio.create_task(self._dashboard.broadcast({
+                                    self._spawn_bg_task(self._dashboard.broadcast({
                                         "type": "log", "speaker": "MAX",
                                         "text": full_out,
                                         "ts": datetime.now().isoformat(),
@@ -1456,7 +1606,7 @@ class MaxLive:
                                 async def _cam_close():
                                     await asyncio.sleep(2.0)
                                     self.ui.stop_camera_stream()
-                                asyncio.create_task(_cam_close())
+                                self._spawn_bg_task(_cam_close())
 
                     if response.tool_call:
                         fn_responses = []
@@ -1647,7 +1797,7 @@ class MaxLive:
 
                 # Wait for news fetch (already running) and Phase 1 turn-complete
                 # in parallel — whichever takes longer determines the wait time
-                news_done   = asyncio.wrap_future(news_future)
+                news_done   = news_future
                 turn_waited = False
                 if self._turn_done_event:
                     try:
@@ -1697,7 +1847,7 @@ class MaxLive:
                 print(f"[Briefing] Phase 2 error: {e}")
                 self.ui.write_log(f"SYS: Briefing phase 2 failed: {e}")
 
-        asyncio.create_task(_deliver_news())
+        self._spawn_bg_task(_deliver_news())
 
     # ── Session memory ──────────────────────────────────────────────────────────
 
@@ -1713,19 +1863,19 @@ class MaxLive:
         lang = (lang_entry.get("value", "") if isinstance(lang_entry, dict) else str(lang_entry)).strip()
         lang = lang or "English"
 
-        convo = "\n".join(log[-40:])   # cap at last 40 turns to stay within token budget
+        from core.memory.token_budget import TokenBudgetCompressor
+        convo = TokenBudgetCompressor(max_budget=1800).compress("\n".join(log[-40:]))   # cap turns within token budget
         prompt = (
             f"Summarize this conversation in 1-2 sentences in {lang}. "
             "Focus on what the user accomplished or discussed. "
             "Output ONLY the summary text, nothing else:\n\n" + convo
         )
         try:
-            from google import genai as _genai
-            client = _genai.Client(api_key=_get_api_key())
-            resp   = await asyncio.to_thread(
-                client.models.generate_content,
-                model="gemini-flash-latest",
-                contents=prompt,
+            from core.llm.gemini_helper import generate_content
+            resp = await asyncio.to_thread(
+                generate_content,
+                prompt,
+                api_key=_get_api_key(),
             )
             summary = (resp.text or "").strip()
             if summary:
@@ -1811,88 +1961,91 @@ class MaxLive:
         db_path = Path.home() / ".MAX" / "reminders.db"
         db_path.parent.mkdir(parents=True, exist_ok=True)
         worker = ReminderWorker(db_path)
-        await asyncio.to_thread(worker.recover_inflight)
-        from workers.reminder_service import ensure_pending_wakeups, refresh_wakeup
-        wake_results = await asyncio.to_thread(ensure_pending_wakeups, worker)
-        for reminder_id, registered, detail in wake_results:
-            if not registered:
-                print(f"[Reminder] ⚠️ OS wake-up unavailable for {reminder_id}: {detail}")
+        try:
+            await asyncio.to_thread(worker.recover_inflight)
+            from workers.reminder_service import ensure_pending_wakeups, refresh_wakeup
+            wake_results = await asyncio.to_thread(ensure_pending_wakeups, worker)
+            for reminder_id, registered, detail in wake_results:
+                if not registered:
+                    print(f"[Reminder] ⚠️ OS wake-up unavailable for {reminder_id}: {detail}")
 
-        while True:
-            await asyncio.sleep(1.0)
-            if not self.session:
-                continue
-
-            try:
-                due_reminders = await asyncio.to_thread(worker.claim_due)
-                if not due_reminders:
+            while True:
+                await asyncio.sleep(1.0)
+                if not self.session:
                     continue
 
-                # If asleep in wake-word mode, wake up to deliver the reminder
-                if self._wake_enabled and not self._awake:
-                    self.wake(reason="scheduled reminder")
+                try:
+                    due_reminders = await asyncio.to_thread(worker.claim_due)
+                    if not due_reminders:
+                        continue
 
-                memory = load_memory()
-                lang_e = memory.get("identity", {}).get("language", {})
-                lang   = (lang_e.get("value", "") if isinstance(lang_e, dict) else str(lang_e)).strip() or "English"
+                    # If asleep in wake-word mode, wake up to deliver the reminder
+                    if self._wake_enabled and not self._awake:
+                        self.wake(reason="scheduled reminder")
 
-                for index, rem in enumerate(due_reminders):
-                    msg = rem.text
+                    memory = load_memory()
+                    lang_e = memory.get("identity", {}).get("language", {})
+                    lang   = (lang_e.get("value", "") if isinstance(lang_e, dict) else str(lang_e)).strip() or "English"
 
-                    # Visual HUD update
-                    self.ui.show_content("REMINDER DUE", f"⏰ {msg}\n\nTime: {datetime.now().strftime('%H:%M:%S')}")
-                    self.ui.write_log(f"⏰ REMINDER: {msg}")
+                    for index, rem in enumerate(due_reminders):
+                        msg = rem.text
 
-                    with self._speaking_lock:
-                        speaking = self._is_speaking
+                        # Visual HUD update
+                        self.ui.show_content("REMINDER DUE", f"⏰ {msg}\n\nTime: {datetime.now().strftime('%H:%M:%S')}")
+                        self.ui.write_log(f"⏰ REMINDER: {msg}")
 
-                    if speaking:
-                        # MAX was actively speaking when the reminder hit!
-                        interrupted_text = getattr(self, "_current_speech_text", "").strip()
-                        if not interrupted_text:
-                            interrupted_text = getattr(self, "_last_completed_speech", "").strip()
+                        with self._speaking_lock:
+                            speaking = self._is_speaking
 
-                        # Drain audio queue immediately so speech stops right now
-                        drained = self.drain_audio()
-                        print(f"[Reminder] ⏰ Interrupted speech ({drained} chunks) for reminder: '{msg}'")
+                        if speaking:
+                            # MAX was actively speaking when the reminder hit!
+                            interrupted_text = getattr(self, "_current_speech_text", "").strip()
+                            if not interrupted_text:
+                                interrupted_text = getattr(self, "_last_completed_speech", "").strip()
 
-                        prompt = (
-                            f"[URGENT_REMINDER_INTERRUPT]\n"
-                            f"A scheduled reminder has hit right now while you were speaking!\n"
-                            f"Reminder: \"{msg}\"\n"
-                            f"What you were saying right before this interruption: \"{interrupted_text}\"\n\n"
-                            f"MANDATORY INSTRUCTIONS:\n"
-                            f"1. State the reminder clearly and politely in {lang} (e.g. 'Excuse me sir, quick reminder: {msg}').\n"
-                            f"2. Right after saying the reminder, smoothly resume and continue telling what you were explaining before the interruption (e.g. 'Now, continuing what I was saying: ...').\n"
-                            f"Never drop or forget what you were explaining. Speak naturally in {lang}."
-                        )
-                    else:
-                        # MAX is idle / listening
-                        prompt = (
-                            f"[REMINDER]\n"
-                            f"A scheduled reminder has just triggered: \"{msg}\".\n"
-                            f"Say this reminder clearly and politely to the user in {lang} (e.g. 'Sir, you asked me to remind you: {msg}')."
-                        )
+                            # Drain audio queue immediately so speech stops right now
+                            drained = self.drain_audio()
+                            print(f"[Reminder] ⏰ Interrupted speech ({drained} chunks) for reminder: '{msg}'")
 
-                    try:
-                        await self.session.send_client_content(
-                            turns={"role": "user", "parts": [{"text": prompt}]},
-                            turn_complete=True,
-                        )
-                        await asyncio.to_thread(worker.mark_delivered, rem.id)
-                        await asyncio.to_thread(refresh_wakeup, rem.id, worker)
-                    except Exception as delivery_error:
-                        await asyncio.to_thread(worker.delivery_failed, rem.id, str(delivery_error))
-                        for unprocessed in due_reminders[index + 1:]:
-                            await asyncio.to_thread(
-                                worker.delivery_failed, unprocessed.id,
-                                "Delivery batch stopped after a prior notification failed",
+                            prompt = (
+                                f"[URGENT_REMINDER_INTERRUPT]\n"
+                                f"A scheduled reminder has hit right now while you were speaking!\n"
+                                f"Reminder: \"{msg}\"\n"
+                                f"What you were saying right before this interruption: \"{interrupted_text}\"\n\n"
+                                f"MANDATORY INSTRUCTIONS:\n"
+                                f"1. State the reminder clearly and politely in {lang} (e.g. 'Excuse me sir, quick reminder: {msg}').\n"
+                                f"2. Right after saying the reminder, smoothly resume and continue telling what you were explaining before the interruption (e.g. 'Now, continuing what I was saying: ...').\n"
+                                f"Never drop or forget what you were explaining. Speak naturally in {lang}."
                             )
-                        print(f"[Reminder] ⚠️ Could not deliver reminder {rem.id}: {delivery_error}")
-                        break
-                    await asyncio.sleep(2.0)
-            except Exception as e:
-                print(f"[Reminder] ⚠️ Background check error: {e}")
+                        else:
+                            # MAX is idle / listening
+                            prompt = (
+                                f"[REMINDER]\n"
+                                f"A scheduled reminder has just triggered: \"{msg}\".\n"
+                                f"Say this reminder clearly and politely to the user in {lang} (e.g. 'Sir, you asked me to remind you: {msg}')."
+                            )
+
+                        try:
+                            await self.session.send_client_content(
+                                turns={"role": "user", "parts": [{"text": prompt}]},
+                                turn_complete=True,
+                            )
+                            await asyncio.to_thread(worker.mark_delivered, rem.id)
+                            await asyncio.to_thread(refresh_wakeup, rem.id, worker)
+                        except Exception as delivery_error:
+                            await asyncio.to_thread(worker.delivery_failed, rem.id, str(delivery_error))
+                            for unprocessed in due_reminders[index + 1:]:
+                                await asyncio.to_thread(
+                                    worker.delivery_failed, unprocessed.id,
+                                    "Delivery batch stopped after a prior notification failed",
+                                )
+                            print(f"[Reminder] ⚠️ Could not deliver reminder {rem.id}: {delivery_error}")
+                            break
+                        await asyncio.sleep(2.0)
+                except Exception as e:
+                    print(f"[Reminder] ⚠️ Background check error: {e}")
+        finally:
+            worker.close()
 
     # ── Proactive mode ──────────────────────────────────────────────────────────
 
@@ -2024,13 +2177,14 @@ class MaxLive:
             from dashboard.server import DashboardServer
             self._dashboard = DashboardServer()
             self._dashboard.set_connect_callback(self._on_phone_connected)
-            asyncio.create_task(self._dashboard.serve())
+            self._spawn_bg_task(self._dashboard.serve())
             # Runs for the whole lifetime, not just inside an active session
-            asyncio.create_task(self._process_dashboard_commands())
+            self._spawn_bg_task(self._process_dashboard_commands())
         except Exception as e:
             print(f"[Dashboard] Disabled: {e}")
             self._dashboard = None
 
+        network_error = False
         while True:
             try:
                 print("[MAX] Connecting...")
@@ -2076,6 +2230,7 @@ class MaxLive:
                     self._interrupted          = False
 
                     print("[MAX] Connected.")
+                    network_error = False
                     if _resumed_with:
                         # Say it plainly: the difference between "it reconnected"
                         # and "it reconnected and still knows what we were doing"
@@ -2188,7 +2343,7 @@ class MaxLive:
                     while not self.ui._win._ready:
                         await asyncio.sleep(1)
                     print("[MAX] New API key saved — reconnecting...")
-                    _conn_backoff = 3
+                    self._conn_backoff = 3
                     continue
 
                 # Network / timeout errors — log clearly and back off
@@ -2197,22 +2352,28 @@ class MaxLive:
                     "ConnectionRefusedError", "OSError", "Cannot connect",
                 ))
                 if is_net_err:
+                    network_error = True
                     _conn_backoff = min(getattr(self, "_conn_backoff", 3) * 2, 60)
                     self._conn_backoff = _conn_backoff
-                    self.ui.write_log(
-                        f"NET: Connection failed — retrying in {_conn_backoff}s. "
-                        "(a VPN may be required)"
-                    )
+                    if "getaddrinfo" in err_str.lower() or "11001" in err_str:
+                        self.ui.write_log(
+                            "NET: DNS cannot resolve generativelanguage.googleapis.com. "
+                            f"Check internet/DNS access; retrying in {_conn_backoff}s."
+                        )
+                    else:
+                        self.ui.write_log(
+                            f"NET: Gemini connection failed — retrying in {_conn_backoff}s."
+                        )
                 else:
                     self._conn_backoff = 3
             finally:
                 self.session = None
                 # Only save if there was a real conversation (≥3 turns)
                 if len(self._session_log) >= 3:
-                    asyncio.create_task(self._save_session_summary())
+                    self._spawn_bg_task(self._save_session_summary())
 
             self.set_speaking(False)
-            self.ui.set_state("SLEEPING")
+            self.ui.set_state("ERROR" if network_error else "SLEEPING")
 
             if self._dashboard:
                 await self._dashboard.broadcast({"type": "status", "state": "sleeping"})
@@ -2223,15 +2384,24 @@ class MaxLive:
 
 def main():
     ui = MAXUI("face.png")
+    live_holder: list[MaxLive] = []
 
     def runner():
         ui.wait_for_api_key()
         MAX = MaxLive(ui)
+        live_holder.append(MAX)
         try:
             asyncio.run(MAX.run())
         except KeyboardInterrupt:
             print("\n🔴 Shutting down...")
+        finally:
+            MAX.shutdown_cleanup()
 
+    def on_quit():
+        for instance in live_holder:
+            instance.shutdown_cleanup()
+
+    ui._app.aboutToQuit.connect(on_quit)
     threading.Thread(target=runner, daemon=True).start()
     ui.root.mainloop()
 

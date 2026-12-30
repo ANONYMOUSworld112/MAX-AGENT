@@ -1,5 +1,8 @@
 import json
+import os
 import re
+import shutil
+import tempfile
 from datetime import datetime
 from threading import Lock
 from pathlib import Path
@@ -15,6 +18,7 @@ def get_base_dir() -> Path:
 
 BASE_DIR         = get_base_dir()
 MEMORY_PATH      = BASE_DIR / "memory" / "long_term.json"
+EPISODE_DB_PATH  = BASE_DIR / "memory" / "max_state.db"
 _lock            = Lock()
 MAX_VALUE_LENGTH = 380
 
@@ -116,16 +120,69 @@ def _trim_to_limit(memory: dict) -> dict:
             pass
     return memory
 
+def _atomic_write_json(target: Path, payload: dict) -> None:
+    """Create a .bak snapshot when overwriting and atomically swap the JSON file."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    serialized = json.dumps(payload, indent=2, ensure_ascii=False)
+    if target.exists():
+        backup = target.with_suffix(target.suffix + ".bak")
+        try:
+            shutil.copy2(target, backup)
+        except OSError:
+            pass
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{target.stem}_", suffix=".tmp", dir=str(target.parent))
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(serialized)
+            handle.flush()
+            try:
+                os.fsync(handle.fileno())
+            except OSError:
+                pass
+        os.replace(tmp_path, target)
+    finally:
+        if tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+
+
+def _assert_no_credential(key: str, value: str) -> None:
+    """Reject API keys, tokens, passwords, or payment secrets from conversational memory."""
+    from core.security.sanitizer import SENSITIVE_KEY_NAMES, sanitize_text
+
+    k_norm = str(key or "").strip().lower().replace("-", "_").replace(" ", "_")
+    val_str = str(value or "").strip()
+    if sanitize_text(val_str) != val_str:
+        raise ValueError("Sensitive credentials belong in the OS credential vault, not conversational memory.")
+    if k_norm in SENSITIVE_KEY_NAMES or any(
+        tok in k_norm for tok in ("password", "passcode", "api_key", "secret_key", "private_key", "auth_token", "cvv", "card_number", "ssn")
+    ):
+        raise ValueError(
+            f"Memory key '{key}' appears to hold a credential; store secrets in the OS vault instead."
+        )
+
+
 def save_memory(memory: dict) -> None:
     if not isinstance(memory, dict):
         return
     memory = _trim_to_limit(memory)
-    MEMORY_PATH.parent.mkdir(parents=True, exist_ok=True)
     with _lock:
-        MEMORY_PATH.write_text(
-            json.dumps(memory, indent=2, ensure_ascii=False),
-            encoding="utf-8",
-        )
+        _atomic_write_json(MEMORY_PATH, memory)
+
+
+def restore_memory_backup() -> dict:
+    """Restore memory from long_term.json.bak if present and valid."""
+    backup = MEMORY_PATH.with_suffix(MEMORY_PATH.suffix + ".bak")
+    if not backup.exists():
+        raise FileNotFoundError(f"Memory backup not found: {backup}")
+    data = json.loads(backup.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("Memory backup is not a JSON object.")
+    save_memory(data)
+    return data
 
 
 def _truncate_value(val: str) -> str:
@@ -167,6 +224,7 @@ def _recursive_update(target: dict, updates: dict, origin: str = MemoryOrigin.TR
                 changed = True
         else:
             new_val  = _truncate_value(str(value["value"] if isinstance(value, dict) else value))
+            _assert_no_credential(key, new_val)
             entry    = {
                 "value": new_val,
                 "updated": datetime.now().strftime("%Y-%m-%d"),
@@ -435,14 +493,15 @@ def _score(query_words: list[str], cat: str, key: str, value: str) -> int:
     runs in well under a millisecond, which is the entire point: recall must
     cost one model round trip, never two."""
     hay_key = _pretty(key).lower()
+    raw_key = key.lower()
     hay_val = value.lower()
     score   = 0
     for w in query_words:
         if not w:
             continue
-        if w == hay_key:
+        if w == hay_key or w == raw_key:
             score += 10
-        elif w in hay_key:
+        elif w in hay_key or w in raw_key:
             score += 6
         if w in hay_val:
             score += 3
@@ -457,7 +516,7 @@ def search_memory(query: str, limit: int = 8) -> str:
     An empty query is treated as "show me everything you know", capped - the
     model asks that when the user says "what do you remember about me?"."""
     memory = load_memory()
-    words  = [w for w in re.split(r"[^\w]+", (query or "").lower()) if len(w) > 1]
+    words  = [w for w in re.split(r"(?:[^\w]|_)+", (query or "").lower()) if len(w) > 1]
 
     rows: list[tuple[int, str, str, str]] = []
     for cat, items in memory.items():
@@ -471,17 +530,46 @@ def search_memory(query: str, limit: int = 8) -> str:
             if s > 0:
                 rows.append((s, cat, key, val))
 
-    if not rows:
+    episode_lines: list[str] = []
+    if query and EPISODE_DB_PATH.exists():
+        try:
+            from core.memory.episodes import EpisodeStore
+            ep_store = EpisodeStore(EPISODE_DB_PATH)
+            for ep in ep_store.search(query, limit=min(4, max(1, limit))):
+                ts = str(ep.get("created_at", ""))[:10]
+                episode_lines.append(f"episode/{ts}: {ep.get('summary', '')}")
+        except Exception:
+            pass
+
+    if not rows and not episode_lines:
         return (f"Nothing stored about '{query}'." if query
                 else "I have not stored anything about this person yet.")
 
     rows.sort(key=lambda r: (-r[0], r[2]))
     lines = [f"{cat}/{_pretty(key)}: {val}" for _s, cat, key, val in rows[:max(1, limit)]]
+    if episode_lines:
+        lines.extend(episode_lines[:max(1, limit - len(lines)) or 1])
     head  = (f"Stored facts matching '{query}':" if query
              else "Everything currently stored:")
     more  = (f"\n(+{len(rows) - len(lines)} more — search with a narrower keyword)"
              if len(rows) > len(lines) else "")
     return head + "\n" + "\n".join(lines) + more
+
+
+def export_memory(include_episodes: bool = True) -> dict[str, Any]:
+    """Export durable long-term memory and session episodes as a portable snapshot."""
+    episodes: list[dict[str, Any]] = []
+    if include_episodes and EPISODE_DB_PATH.exists():
+        try:
+            from core.memory.episodes import EpisodeStore
+            episodes = EpisodeStore(EPISODE_DB_PATH).export()
+        except Exception:
+            episodes = []
+    return {
+        "exported_at": datetime.now().isoformat(),
+        "long_term": load_memory(),
+        "episodes": episodes,
+    }
 
 
 def all_entries_for_ui() -> list[dict]:
@@ -550,11 +638,7 @@ def save_session_summary(summary: str, language: str = "") -> None:
     sessions.append(entry)
     memory["sessions"] = sessions[-_SESSION_MAX:]
     with _lock:
-        MEMORY_PATH.parent.mkdir(parents=True, exist_ok=True)
-        MEMORY_PATH.write_text(
-            json.dumps(memory, indent=2, ensure_ascii=False),
-            encoding="utf-8",
-        )
+        _atomic_write_json(MEMORY_PATH, memory)
     print(f"[Memory] 📝 Session saved ({entry['date']}): {summary[:60]}…")
 
 
@@ -573,10 +657,7 @@ def pop_last_session() -> dict | None:
                 return None
             entry = sessions.pop()          # remove the last entry
             memory["sessions"] = sessions
-            MEMORY_PATH.write_text(
-                json.dumps(memory, indent=2, ensure_ascii=False),
-                encoding="utf-8",
-            )
+            _atomic_write_json(MEMORY_PATH, memory)
             return entry
         except Exception as e:
             print(f"[Memory] ⚠️ pop_last_session error: {e}")

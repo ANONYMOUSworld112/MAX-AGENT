@@ -15,21 +15,21 @@ BASE_DIR           = get_base_dir()
 API_CONFIG_PATH    = BASE_DIR / "config" / "api_keys.json"
 DESKTOP            = Path.home() / "Desktop"
 MAX_BUILD_ATTEMPTS = 3
-GEMINI_MODEL       = "gemini-flash-latest"
+GEMINI_MODEL       = "gemini-3.5-flash-lite"
 
 
 def _get_api_key() -> str:
-    with open(API_CONFIG_PATH, "r", encoding="utf-8") as f:
-        return json.load(f)["gemini_api_key"]
+    from core.llm.gemini_helper import require_gemini_api_key
+    return require_gemini_api_key()
 
 
 def _get_gemini(model: str = GEMINI_MODEL):
-    from google import genai
-    _c = genai.Client(api_key=_get_api_key())
+    from core.llm.gemini_helper import DEFAULT_TEXT_MODELS, generate_content
 
     class _W:
         def generate_content(self, contents):
-            return _c.models.generate_content(model=model, contents=contents)
+            models = tuple(dict.fromkeys([model, *DEFAULT_TEXT_MODELS]))
+            return generate_content(contents, models=models, api_key=_get_api_key())
 
     return _W()
 
@@ -456,10 +456,8 @@ def _screen_debug_action(description, file_path, player, speak=None) -> str:
             print(f"[Code] ⚠️ Could not read file: {err}")
 
     try:
-        from google import genai
         from google.genai import types
-
-        client = genai.Client(api_key=_get_api_key())
+        from core.llm.gemini_helper import generate_content as _gemini_generate
 
         image_bytes  = screenshot_path.read_bytes()
         image_base64 = _image_to_base64(screenshot_path)
@@ -487,10 +485,7 @@ Be specific and actionable. If you see an error message, quote it exactly."""
             analysis_prompt,
         ]
 
-        response = client.models.generate_content(
-            model="gemini-flash-latest",
-            contents=contents,
-        )
+        response = _gemini_generate(contents, api_key=_get_api_key())
 
         analysis = response.text.strip()
         print(f"[Code] ✅ Screen analysis complete")

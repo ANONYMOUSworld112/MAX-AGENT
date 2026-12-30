@@ -7,7 +7,7 @@ assistant:
 
 llm:
   primary_provider: "gemini"
-  primary_model: "gemini-3.8-flash"
+  primary_model: "gemini-3.5-flash-lite"
   fallback_provider: "anthropic"
   fallback_model: "claude-sonnet-5-5"
   fast_voice_model: "claude-haiku-5-5"
@@ -19,6 +19,9 @@ llm:
   backoff_factor: 1.5
 
 pricing_rates_per_million:
+  gemini-3.5-flash-lite:
+    input: 0.10
+    output: 0.40
   gemini-3.8-flash:
     input: 0.10
     output: 0.40

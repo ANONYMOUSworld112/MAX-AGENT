@@ -58,8 +58,8 @@ _YT_VIDEO_FILTER = "EgIQAQ%3D%3D"
 
 
 def _get_api_key() -> str:
-    with open(API_CONFIG_PATH, "r", encoding="utf-8") as f:
-        return json.load(f)["gemini_api_key"]
+    from core.llm.gemini_helper import require_gemini_api_key
+    return require_gemini_api_key()
 
 
 def _open_url(url: str) -> None:
@@ -167,15 +167,13 @@ def _get_transcript(video_id: str) -> str | None:
 
 
 def _summarize_with_gemini(transcript: str, video_url: str) -> str:
-    from google import genai as _genai
     from google.genai import types
+    from core.llm.gemini_helper import generate_content
 
-    _client = _genai.Client(api_key=_get_api_key())
     max_chars = 80000
     truncated = transcript[:max_chars] + ("..." if len(transcript) > max_chars else "")
-    response  = _client.models.generate_content(
-        model="gemini-flash-latest",
-        contents=f"Please summarize this YouTube video transcript:\n\n{truncated}",
+    response  = generate_content(
+        f"Please summarize this YouTube video transcript:\n\n{truncated}",
         config=types.GenerateContentConfig(
             system_instruction=(
                 "You are MAX, an AI assistant. "
@@ -184,7 +182,8 @@ def _summarize_with_gemini(transcript: str, video_url: str) -> str:
                 "Be direct. Address the user as 'sir'. "
                 "Match the language of the transcript."
             )
-        )
+        ),
+        api_key=_get_api_key(),
     )
     return response.text.strip()
 

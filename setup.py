@@ -68,6 +68,8 @@ INSTALL_REQUIRES = [
     "pydantic>=2.0.0",
     "pydantic-settings>=2.0.0",
     "pyyaml>=6.0",
+    "jsonschema>=4.20.0",
+    "keyring>=25.0.0",
     # Plugin Extras: Gmail / Google Calendar / Smart Lighting
     "google-api-python-client>=2.100.0",
     "google-auth-oauthlib>=1.1.0",
@@ -382,6 +384,7 @@ def _run_setuptools() -> None:
                 "skills*",
             ]
         ),
+        py_modules=["main", "friday_cli", "ui"],
         python_requires=">=3.11",
         data_files=[(".", ["THIRD_PARTY_NOTICES.md"])],
         entry_points={

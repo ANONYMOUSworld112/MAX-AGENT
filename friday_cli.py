@@ -15,7 +15,7 @@ BASE_DIR = Path(__file__).resolve().parent
 if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
-from core.agent_loop import AgentLoop
+from core.conversation_orchestrator import ConversationOrchestrator
 from core.config_loader import get_config
 from core.events import AuditWriter, EventBus
 from core.llm.client import UnifiedLLMClient
@@ -53,8 +53,8 @@ async def main() -> None:
     config = get_config()
 
     print("=" * 65)
-    print(f"  F.R.I.D.A.Y. — Personal AI Operating Layer (Phase 1 CLI)")
-    print(f"  Identity: {config.assistant.name} | Addressing: {config.assistant.title}")
+    print("  MAX — Personal AI Operating Layer (CLI)")
+    print(f"  Identity: {config.assistant.name} | Addressing: {config.assistant.title or 'boss'}")
     print(f"  Primary LLM: {config.llm.primary_provider} ({config.llm.primary_model})")
     print(f"  Budget Cap: ${config.llm.monthly_budget_usd:.2f} USD")
     print("=" * 65)
@@ -77,7 +77,7 @@ async def main() -> None:
     persona_file = base_dir / "config" / "persona.md"
     persona_prompt = persona_file.read_text(encoding="utf-8") if persona_file.exists() else "You are FRIDAY."
 
-    agent = AgentLoop(
+    agent = ConversationOrchestrator(
         llm_client=llm_client,
         tool_registry=tool_registry,
         persona_prompt=persona_prompt,
@@ -90,14 +90,15 @@ async def main() -> None:
     while True:
         try:
             armed_str = "ARMED" if is_armed() else "DISARMED"
-            sys.stdout.write(f"\n[{armed_str}] {config.assistant.title} > ")
+            title_label = config.assistant.title or "boss"
+            sys.stdout.write(f"\n[{armed_str}] {title_label} > ")
             sys.stdout.flush()
             user_input = input().strip()
             if not user_input:
                 continue
 
             if user_input.lower() in ("exit", "quit", "q"):
-                print(f"Standing down, {config.assistant.title}.")
+                print(f"Standing down, {title_label}.")
                 break
 
             if user_input.lower() == "kill":
@@ -127,10 +128,10 @@ async def main() -> None:
                 preamble_callback=cli_preamble_handler,
             )
 
-            print(f"\nFRIDAY: {response}")
+            print(f"\n{config.assistant.name or 'MAX'}: {response}")
 
         except (KeyboardInterrupt, EOFError):
-            print(f"\nInterrupted. Standing down, {config.assistant.title}.")
+            print(f"\nInterrupted. Standing down, {config.assistant.title or 'sir'}.")
             break
         except Exception as e:
             print(f"\n[System Error]: {e}")

@@ -83,7 +83,7 @@ class LiveGatewayAdapter:
             task_id=task_id,
             action=name,
             parameters=dict(arguments),
-            risk_level=self.gateway.get_action_risk(name),
+            risk_level=self.gateway.get_action_risk(name, arguments),
             channel_trust=ChannelTrust.SEMI_TRUSTED,
         )
         try:

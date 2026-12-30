@@ -53,7 +53,8 @@ def reminder(
                 if not changed:
                     return "That reminder could not be updated. Check its ID and status."
                 remove_wakeup(reminder_id)
-                return f"Reminder {operation}d: {reminder_id}."
+                label = "cancelled" if operation == "cancel" else f"{operation}d"
+                return f"Reminder {label}: {reminder_id}."
             if operation != "create":
                 return "Supported reminder actions are create, list, get, snooze, reschedule, complete, dismiss, and cancel."
 

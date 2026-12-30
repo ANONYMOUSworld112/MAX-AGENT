@@ -4,15 +4,15 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cyberblack-ai-agent-max"
-version = "3.0.0"
+version = "3.1.0"
 description = "CyberBlack MAX voice-enabled desktop assistant"
 readme = "README.md"
 requires-python = ">=3.11"
-license = "CC-BY-NC-4.0"
+license = { file = "LICENSE" }
 authors = [
     { name = "CyberBlack & MAX Autonomous Systems" }
 ]
-dynamic = ["dependencies", "optional-dependencies", "scripts"]
+dynamic = ["dependencies", "optional-dependencies", "scripts", "entry-points"]
 classifiers = [
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",

@@ -68,6 +68,7 @@ class LayaReflexEngine:
                     self.fallback_mode = True
                 else:
                     self._router_ready = True
+                    self._status = "LAYA_ROUTER_READY"
 
     @property
     def status(self) -> str:
@@ -80,6 +81,27 @@ class LayaReflexEngine:
     @property
     def neural_ready(self) -> bool:
         return self._router_ready and self._router is not None
+
+    def status_dict(self) -> Dict[str, Any]:
+        """Return canonical LAYA_STATUS runtime report without fabricating neural readiness."""
+        import importlib.util
+
+        installed = importlib.util.find_spec("laya") is not None or self._router is not None
+        if self.neural_ready:
+            mode = "neural"
+        elif self._status == "LAYA_UNAVAILABLE" and not installed:
+            mode = "fallback" if self.fallback_mode else "unavailable"
+        else:
+            mode = "fallback" if self.fallback_mode else "unavailable"
+        return {
+            "installed": installed,
+            "initialized": True,
+            "mode": mode,
+            "inference_ready": self.neural_ready,
+            "last_error": self._failure_reason or None,
+            "status": self._status,
+            "metrics": self.metrics(),
+        }
 
     def record_invalid_decision(self) -> None:
         with self._metrics_lock:

@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import socket
 from pathlib import Path
 from typing import Any, Callable
@@ -171,6 +172,63 @@ class FreefallControlClient:
         response = self._exchange({"op": operation, **arguments}, timeout=timeout)
         return response.get("value", response)
 
+    def endpoint_path(self) -> Path:
+        if self.platform_name == "nt":
+            return self.home / ".freefall" / f"control-{self.port}.json"
+        return self.home / ".freefall" / f"control-{self.port}.sock"
+
+    def is_available(self) -> tuple[bool, str]:
+        """Cheap non-blocking check whether a local Freefall endpoint descriptor exists."""
+        ep = self.endpoint_path()
+        if not ep.exists():
+            return False, f"Freefall control endpoint is absent ({ep})."
+        if self.platform_name == "nt":
+            try:
+                data = json.loads(ep.read_text(encoding="utf-8"))
+                port, token = data.get("port"), data.get("token")
+                if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
+                    return False, "Freefall control port in endpoint file is invalid."
+                if not isinstance(token, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", token):
+                    return False, "Freefall owner token in endpoint file is invalid."
+            except Exception as exc:
+                return False, f"Freefall control endpoint unreadable: {exc}"
+        return True, ""
+
+    def status_snapshot(self, *, probe_live: bool = False) -> dict[str, Any]:
+        """Return FREEFALL_STATUS structure without faking a live connection."""
+        installed = bool(shutil.which("freefall")) or (self.home / ".freefall").exists()
+        ep_ok, reason = self.is_available()
+        service_running = ep_ok
+        authenticated = False
+        protocol_compatible = ep_ok
+        last_error: str | None = reason or None
+
+        if probe_live and ep_ok:
+            try:
+                self.call("tasks", timeout=1.5)
+                service_running = True
+                authenticated = True
+                protocol_compatible = True
+                last_error = None
+            except PermissionError as exc:
+                service_running = True
+                authenticated = False
+                last_error = str(exc)
+            except Exception as exc:
+                service_running = False
+                authenticated = False
+                protocol_compatible = False
+                last_error = str(exc)
+
+        return {
+            "installed": installed,
+            "service_running": service_running,
+            "authenticated": authenticated,
+            "protocol_compatible": protocol_compatible,
+            "endpoint": str(self.endpoint_path()),
+            "last_error": last_error,
+        }
+
 
 class FreefallGatewayAdapter:
     """Expose Freefall's built-in control operations as MAX capabilities."""
@@ -212,7 +270,14 @@ class FreefallGatewayAdapter:
                 raise ValueError("Freefall point needs an instruction")
             quoted = instruction.replace("\\", "\\\\").replace('"', '\\"')
             return self.client.call("act", lines=[f'point "{quoted}"'])
-        return self.client.call(operation, **arguments)
+        result = self.client.call(operation, **arguments)
+        if operation == "set_mode" and isinstance(result, dict) and "verified" not in result:
+            requested_mode = arguments.get("mode")
+            observed = self.client.call("observe")
+            if isinstance(observed, dict):
+                obs_mode = observed.get("mode")
+                return {**result, "observed_mode": obs_mode, "verified": bool(requested_mode and obs_mode == requested_mode)}
+        return result
 
     @property
     def count(self) -> int:
@@ -224,6 +289,13 @@ class FreefallGatewayAdapter:
     def declarations(self) -> list[dict[str, Any]]:
         return [{"name": name, "description": f"[{risk.name}] {description}", "parameters": schema}
                 for name, (description, schema, risk) in _FREEFALL_TOOLS.items()]
+
+    def status_snapshot(self, *, probe_live: bool = False) -> dict[str, Any]:
+        snap = self.client.status_snapshot(probe_live=probe_live)
+        snap["capabilities_available"] = (
+            sorted(self._names) if snap.get("service_running") else []
+        )
+        return snap
 
     def execute(self, name: str, arguments: dict[str, Any], *, task_id: str = "") -> str:
         if name not in self._names:

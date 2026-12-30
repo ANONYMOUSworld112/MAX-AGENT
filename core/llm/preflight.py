@@ -76,7 +76,7 @@ class ModelPreflightValidator:
 
         elif provider == "ollama":
             try:
-                res = requests.get(f"{self.config.llm.ollama_base_url}/api/tags", timeout=3)
+                res = requests.get(f"{self.config.llm.local_fallback_url}/api/tags", timeout=3)
                 if res.status_code == 200:
                     models = [m.get("name") for m in res.json().get("models", [])]
                     return model_id in models

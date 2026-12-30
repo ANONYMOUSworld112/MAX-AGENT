@@ -8,6 +8,7 @@ querying, and rigorous half-open interval [start, end) conflict detection.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import sqlite3
 import time
@@ -54,12 +55,30 @@ class CalendarWorker:
             self._shared_conn.row_factory = sqlite3.Row
         self._init_db()
 
-    def _get_connection(self) -> sqlite3.Connection:
+    @contextlib.contextmanager
+    def _get_connection(self):
         if self._shared_conn is not None:
-            return self._shared_conn
+            with self._shared_conn as conn:
+                yield conn
+            return
         conn = sqlite3.connect(self.db_path)
         conn.row_factory = sqlite3.Row
-        return conn
+        try:
+            with conn:
+                yield conn
+        finally:
+            conn.close()
+
+    def close(self) -> None:
+        if self._shared_conn is not None:
+            self._shared_conn.close()
+            self._shared_conn = None
+
+    def __enter__(self) -> "CalendarWorker":
+        return self
+
+    def __exit__(self, *_args: object) -> None:
+        self.close()
 
     def _init_db(self) -> None:
         with self._get_connection() as conn:

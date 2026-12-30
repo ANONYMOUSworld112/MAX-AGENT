@@ -74,6 +74,7 @@ desktop.ini
 
 # ── Runtime Output & Logs ─────────────────────────────────────────────────────
 *.log
+*.bak
 logs/*
 !logs/.gitkeep
 notes/*

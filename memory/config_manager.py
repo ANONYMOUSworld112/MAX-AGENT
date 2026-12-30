@@ -1,5 +1,9 @@
 import json
+import os
 import sys
+import base64
+import ctypes
+from ctypes import wintypes
 from pathlib import Path
 
 def get_base_dir() -> Path:
@@ -26,26 +30,110 @@ def _load_raw_config() -> dict:
     except Exception:
         return {}
 
+
+def _dpapi_protect(value: str) -> str:
+    """Encrypt a secret for the current Windows user with the OS DPAPI."""
+    if os.name != "nt":
+        raise RuntimeError("Windows DPAPI is unavailable on this operating system.")
+
+    class _DataBlob(ctypes.Structure):
+        _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_byte))]
+
+    raw = value.encode("utf-8")
+    source_buf = ctypes.create_string_buffer(raw)
+    source = _DataBlob(len(raw), ctypes.cast(source_buf, ctypes.POINTER(ctypes.c_byte)))
+    output = _DataBlob()
+    crypt32 = ctypes.WinDLL("crypt32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    crypt32.CryptProtectData.argtypes = [
+        ctypes.POINTER(_DataBlob), wintypes.LPCWSTR, ctypes.POINTER(_DataBlob),
+        wintypes.LPVOID, wintypes.LPVOID, wintypes.DWORD, ctypes.POINTER(_DataBlob),
+    ]
+    crypt32.CryptProtectData.restype = wintypes.BOOL
+    kernel32.LocalFree.argtypes = [wintypes.HLOCAL]
+    kernel32.LocalFree.restype = wintypes.HLOCAL
+    if not crypt32.CryptProtectData(
+        ctypes.byref(source), "MAX Gemini API key", None, None, None, 0,
+        ctypes.byref(output),
+    ):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        encrypted = ctypes.string_at(output.pbData, output.cbData)
+        return base64.b64encode(encrypted).decode("ascii")
+    finally:
+        kernel32.LocalFree(output.pbData)
+
+
+def _dpapi_unprotect(value: str) -> str:
+    """Decrypt a current-user DPAPI secret written by :func:`_dpapi_protect`."""
+    if os.name != "nt":
+        raise RuntimeError("Windows DPAPI is unavailable on this operating system.")
+
+    class _DataBlob(ctypes.Structure):
+        _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_byte))]
+
+    raw = base64.b64decode(value, validate=True)
+    source_buf = ctypes.create_string_buffer(raw)
+    source = _DataBlob(len(raw), ctypes.cast(source_buf, ctypes.POINTER(ctypes.c_byte)))
+    output = _DataBlob()
+    crypt32 = ctypes.WinDLL("crypt32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    crypt32.CryptUnprotectData.argtypes = [
+        ctypes.POINTER(_DataBlob), ctypes.POINTER(wintypes.LPWSTR),
+        ctypes.POINTER(_DataBlob), wintypes.LPVOID, wintypes.LPVOID,
+        wintypes.DWORD, ctypes.POINTER(_DataBlob),
+    ]
+    crypt32.CryptUnprotectData.restype = wintypes.BOOL
+    kernel32.LocalFree.argtypes = [wintypes.HLOCAL]
+    kernel32.LocalFree.restype = wintypes.HLOCAL
+    if not crypt32.CryptUnprotectData(
+        ctypes.byref(source), None, None, None, None, 0, ctypes.byref(output),
+    ):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        return ctypes.string_at(output.pbData, output.cbData).decode("utf-8")
+    finally:
+        kernel32.LocalFree(output.pbData)
+
 def save_api_keys(gemini_api_key: str, os_system: str | None = None) -> None:
-    """Persist the LLM key in the OS credential store, never in JSON config."""
+    """Persist the key in the OS credential store or as a DPAPI blob on Windows."""
     ensure_config_dir()
     key = gemini_api_key.strip()
+    if not key:
+        raise ValueError("Enter a Gemini API key before initialising MAX.")
+    key_saved = False
     if key:
         from core.max_infra.vault import Vault, HAS_KEYRING, keyring
-        if not HAS_KEYRING or keyring is None:
-            raise RuntimeError("Secure keyring storage is unavailable. Install the keyring dependency first.")
+        if HAS_KEYRING and keyring is not None:
+            try:
+                keyring.set_password("max_vault_gemini", "api_key", key)
+                if keyring.get_password("max_vault_gemini", "api_key") != key:
+                    raise RuntimeError("The OS credential store did not verify the saved key.")
+                Vault.get_instance().set_secret("gemini", "api_key", key)
+                key_saved = True
+            except Exception:
+                # Some systems have the package but no usable keyring backend.
+                key_saved = False
+
+    if not key_saved:
+        if os.name != "nt":
+            raise RuntimeError(
+                "Secure key storage is unavailable. Install and configure keyring, then retry."
+            )
         try:
-            keyring.set_password("max_vault_gemini", "api_key", key)
-            if keyring.get_password("max_vault_gemini", "api_key") != key:
-                raise RuntimeError("The OS credential store did not verify the saved key.")
-            Vault.get_instance().set_secret("gemini", "api_key", key)
+            encrypted_key = _dpapi_protect(key)
+            if _dpapi_unprotect(encrypted_key) != key:
+                raise RuntimeError("Windows could not verify the encrypted API key.")
         except Exception as exc:
-            raise RuntimeError(f"Could not save the API key in the OS credential store: {exc}") from exc
+            raise RuntimeError(f"Could not securely save the API key: {exc}") from exc
 
     data = _load_raw_config()
 
-    # Remove a legacy plaintext key after the secure copy has been verified.
+    # Remove legacy plaintext or stale fallback values after secure storage verifies.
     data.pop("gemini_api_key", None)
+    data.pop("gemini_api_key_dpapi", None)
+    if not key_saved:
+        data["gemini_api_key_dpapi"] = encrypted_key
     if os_system:
         data["os_system"] = os_system
 
@@ -67,9 +155,23 @@ def get_gemini_key() -> str | None:
     if secret:
         return secret
 
+    # Support normal environment based deployments as well as Vault's namespaced
+    # MAX_VAULT_* convention. This also lets packaged launches use .env loaders
+    # without forcing the setup dialog to appear.
+    value = os.environ.get("GEMINI_API_KEY", "").strip()
+    if value:
+        return value
+
+    encrypted = _load_raw_config().get("gemini_api_key_dpapi")
+    if isinstance(encrypted, str) and encrypted:
+        try:
+            return _dpapi_unprotect(encrypted)
+        except Exception:
+            pass
+
     legacy = _load_raw_config().get("gemini_api_key")
     # Import an old config key only when it can be removed from disk safely.
-    if legacy and HAS_KEYRING:
+    if legacy and (HAS_KEYRING or os.name == "nt"):
         try:
             save_api_keys(legacy)
             return legacy

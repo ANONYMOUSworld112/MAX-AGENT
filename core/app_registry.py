@@ -13,6 +13,7 @@ import json
 import platform
 import shutil
 import subprocess
+import time
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 
@@ -88,6 +89,20 @@ _KNOWN_APPS: List[AppSignature] = [
         window_title_patterns=["Windows Terminal"],
     ),
     AppSignature(
+        name="cmd",
+        aliases=["cmd", "command prompt", "cmd.exe"],
+        executables=["cmd.exe"],
+        process_names=["cmd.exe"],
+        window_title_patterns=["Command Prompt", "cmd.exe"],
+    ),
+    AppSignature(
+        name="powershell",
+        aliases=["powershell", "windows powershell", "powershell.exe"],
+        executables=["powershell.exe"],
+        process_names=["powershell.exe"],
+        window_title_patterns=["Windows PowerShell", "PowerShell"],
+    ),
+    AppSignature(
         name="explorer",
         aliases=["file explorer", "explorer", "files"],
         executables=["explorer.exe"],
@@ -140,6 +155,9 @@ class ApplicationRegistry:
         self._inventory_available = platform.system() != "Windows"
         self._inventory_error = ""
         self._resolution_issue = ""
+        self._inventory_cache: Optional[Dict[str, List[AppSignature]]] = None
+        self._inventory_cache_ts: float = 0.0
+        self._inventory_ttl_seconds: float = 30.0
 
     @property
     def inventory_available(self) -> bool:
@@ -218,10 +236,19 @@ class ApplicationRegistry:
 
         return None
 
-    def list_installed(self) -> Dict[str, List[AppSignature]]:
+    def list_installed(self, refresh: bool = False) -> Dict[str, List[AppSignature]]:
         """Return Windows Start-menu apps grouped into readable categories."""
         grouped: Dict[str, List[AppSignature]] = {}
         if platform.system() == "Windows":
+            if (
+                not refresh
+                and self._inventory_cache is not None
+                and (time.monotonic() - self._inventory_cache_ts) < self._inventory_ttl_seconds
+            ):
+                self._inventory_available = True
+                self._inventory_error = ""
+                return {category: list(apps) for category, apps in self._inventory_cache.items()}
+
             self._inventory_available = False
             self._inventory_error = "Windows app inventory has not been refreshed."
             # Get-StartApps includes classic Start-menu shortcuts and packaged
@@ -269,10 +296,14 @@ class ApplicationRegistry:
             except (OSError, subprocess.SubprocessError, json.JSONDecodeError, ValueError) as exc:
                 self._inventory_error = f"Could not read Windows app inventory: {exc}"
 
-        return {
+        result_map = {
             category: sorted(apps, key=lambda app: app.name.casefold())
             for category, apps in sorted(grouped.items())
         }
+        if platform.system() == "Windows" and self._inventory_available:
+            self._inventory_cache = {category: list(apps) for category, apps in result_map.items()}
+            self._inventory_cache_ts = time.monotonic()
+        return result_map
 
     def list_all(self) -> List[AppSignature]:
         return list(self._apps)

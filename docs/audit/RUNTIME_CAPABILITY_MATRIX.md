@@ -1,61 +1,50 @@
 # MAX Runtime Capability Audit
 
-Audit scope: the checked-out MAX repository plus the local machine environment. Code registration, mock tests, and real provider execution are reported separately.
+**Audit date:** 2026-12-30  
+Audit scope: `F:\MAX-AGENT-main` repository runtime plus the Windows 11 Build 26300 x64 host environment. Code registration, mock tests, and real provider execution are reported separately.
 
 ## Active runtime path
 
-`main.py` resolves `PROMPT_PATH` to the repository's `core/prompt.txt`, calls `_load_system_prompt()`, then passes it in the Gemini Live `system_instruction`. Tool declarations combine inline tools, discovered `actions/*.py`, discovered plugins, and the Freefall adapter. `_execute_tool` enforces TYPE_ONLY before dispatch, then routes Freefall operations through `FreefallGatewayAdapter` and other registered operations through `LiveGatewayAdapter` and `ExecutionGateway`.
+`main.py` resolves `PROMPT_PATH` to `core/prompt.txt`, calls `_load_system_prompt()`, builds `UnifiedToolCatalog` (`38` declared total: `9` inline + `20` discovered `actions/*.py` + `0` installed `plugins/` + `9` Freefall; `29` host-ready, `9` Freefall gated until active), and supplies `system_instruction` and available declarations to Gemini Live (`models/gemini-3.1-flash-live-preview`). All UI event callbacks (`on_text_command`, `on_interrupt`, `on_mic_toggle`, `on_remote_clicked`, `on_voice_change`, `on_audio_device_change`, `wake_*`), live Runtime/Tools status cards, and the emergency hotkey watchdog are wired at initialization and released by `shutdown_cleanup()`.
 
-The application falls back to a small, logged safe prompt if the active prompt cannot be read. Prompt loading itself was validated by source inspection; a Gemini Live connection was not started.
+`_execute_tool` runs `TypeOnlyGuard.authorize()`, logs task lifecycle state into `StateDB`, assigns triage priority via `ReflexTriage`, and dispatches Freefall tools through `FreefallGatewayAdapter` and all inline/action/plugin tools through `LiveGatewayAdapter` + `ExecutionGateway`. Unknown tool names fail closed.
+
+Live Gemini Live (`models/gemini-3.1-flash-live-preview`) text/tool/audio round-trips and `generate_content` (`gemini-3.5-flash-lite` over `v1beta` using the Windows DPAPI vault key) were executed and verified on 2026-12-30.
 
 ## LAYA status
 
 | Check | Result | Evidence |
 |---|---|---|
-| Installed | Yes, user-site distribution 0.3.21; not declared as a MAX dependency | Python metadata reports `laya` 0.3.21 under the user site. Import resolution also points at another checkout's `temp_laya` source. No LAYA dependency or bundled package is present in this MAX checkout, so compatibility with MAX's Router use is not established. |
-| Initialized | Disabled by default | `LAYA_ONLINE` is unset on this machine; `LayaReflexEngine` therefore uses deterministic fallback without constructing the external Router. Enabling the environment option was not attempted. |
-| Neural inference works | Not verified against a real model | Fake Router tests verify output parsing/use, invalid/failure fallback, and metrics. Real weights and resources were not inspected or loaded. |
-| Used by active MAX workflow | Priority triage is connected to task records; actual default decisions are deterministic | `main.py` calls `ReflexTriage.assign_priority` before creating persistent tool-task records. Band 0 emergency rules are deterministic. Neural priority is conditional on `LAYA_ONLINE=1` and successful Router predictions. |
-| Fallback status | Active by default | Runtime status reports `LAYA_FALLBACK_ACTIVE`; ordinary priority bands use deterministic rules. `laya_status` exposes decision/failure/latency counters. |
-| Browser orchestrator | Not integrated | `core/reflex/laya_browser.py` is not referenced by the active browser path. Its default policy can report DONE without verification. |
-| Guardrails | Not integrated | `core/reflex/guardrails.py` is not wired into the active gateway. Existing gateway policy remains authoritative. |
-| Live test completed | No | No neural model was loaded and no Gemini Live session was started. |
+| Installed | No | `importlib.util.find_spec("laya")` returns `None`; external `temp_laya` does not exist on this machine. |
+| Initialized | Deterministic fallback active | `LAYA_ONLINE` is unset by default -> `LayaReflexEngine.status == "LAYA_FALLBACK_ACTIVE"`, `fallback_mode=True`. With `LAYA_ONLINE=1`, status cleanly degrades to `"LAYA_UNAVAILABLE"` (`reason: No module named 'laya'`). |
+| Neural inference works | Blocked (no package or weights) | Real model weights/package are absent. Deterministic fallback and fake-Router tests verify parsing, metrics, and fallback transitions. |
+| Integrated into MAX workflow | Yes | `main.py` wires `ReflexTriage` into `_execute_tool` task creation and exposes live metrics via `laya_status` (verified live through Gemini Live tool execution). |
+| Browser orchestrator & guardrails | Dormant / not authoritative | `core/reflex/laya_browser.py` and `core/reflex/guardrails.py` are not placed ahead of `ExecutionGateway`'s authoritative `PolicyEngine`. |
 
 ## Freefall status
 
 | Check | Result | Evidence |
 |---|---|---|
-| Adapter exists | Yes | `core/freefall_runtime.py` implements authenticated local owner-control requests and gateway routing. |
-| Tools registered | Yes, nine | Declarations and dispatch are tested against fake clients: observe, run_task, task_status, tasks, act, point, decide, stop, set_mode. |
-| Service discovered | No | This Windows machine has no `%USERPROFILE%\\.freefall` endpoint directory or `freefall` executable. The adapter fails closed when endpoint files are absent. |
-| Authentication works | Mock-tested only | Fake endpoint tests verify Windows loopback plus token and POSIX Unix socket plus token. No live authentication occurred. |
-| Live observation works | Not verified | No service was available. JPEG bytes are omitted from text output and are not forwarded to Gemini. |
-| Harmless desktop action works | Not verified | No service was available; the adapter only advertises `dry-run` and `guide`, not `drive`. |
-| Result verified | Mock-gateway paths only | Fake tests cover `UNKNOWN` when a result lacks evidence and verify safe output handling. No real postcondition was observed. |
-| Upstream version | v0.4.0 latest release observed 2026-12-29; local installation absent | [Official Freefall releases](https://github.com/walidboulanouar/freefall/releases) identify v0.4.0 as latest. Its release notes describe Windows and Linux as previews. |
-
-The adapter's Windows JSON endpoint and POSIX Unix-socket token path are implemented separately and both have mock tests. The current environment is Windows, but no real Freefall endpoint exists here. Freefall's own safety, authentication and consent mechanisms remain in the call path.
+| Adapter exists | Yes | `core/freefall_runtime.py` implements authenticated local owner-control requests (`AF_INET` 127.0.0.1 JSON on Windows, `AF_UNIX` + token on POSIX) and `ExecutionGateway` routing. |
+| Tools registered | Yes (9/9) | Declared and routed in `MaxLive`: `freefall_observe`, `freefall_run_task`, `freefall_task_status`, `freefall_tasks`, `freefall_act`, `freefall_point`, `freefall_decide`, `freefall_stop`, `freefall_set_mode`. |
+| Service discovered | No (Live **BLOCKED**) | No `%USERPROFILE%\.freefall` endpoint files or `freefall` binary exist on this Windows host. Adapter fails closed with `ConnectionError("Freefall is not running (control endpoint is missing).")`. |
+| Authentication & loopback transport | Mock-tested over real TCP loopback | End-to-end test against a local loopback server with 64-hex owner token exercised all 9 capabilities, JPEG frame omission, independent `freefall_stop`, HUD confirmation gate + `observe` verification on `freefall_set_mode`. |
+| Safe modes enforced | Yes | Adapter restricts `run_task` and `set_mode` to `dry-run` and `guide` (`drive` is rejected). |
+| Upstream compatibility note | v0.4.0 reference retained; live unverified | Upstream release v0.4.0 (2026-12-29) could not be live-tested without a local Freefall installation. |
 
 ## TYPE_ONLY behavior
 
-The deterministic guard is called from typed and voice input paths before tool dispatch. It substitutes the parsed user payload for model-generated text, permits only the destination-opening/focus operation and one text insertion, then blocks later calls. Explicit fill requests may replace only the named field. Separate Enter/press operations remain available outside TYPE_ONLY.
+`TypeOnlyGuard` (`core/type_only.py`) supports imperative typing leads (`type`, `write`, `enter`, `fill` with optional `just` / `only` / `simply` / polite prefixes) while blocking subsequent `press`, `hotkey`, click/submit, or extra actions until a new explicit instruction arrives. Multiline terminal `TYPE_ONLY` payloads remain blocked.
 
-`computer_control._type` now uses literal clipboard text insertion when content contains newlines or tabs. It does not map those characters to Enter or Tab keypresses and fails closed if clipboard text insertion is unavailable. `browser_control` focuses the locator and uses Playwright `keyboard.insert_text`, which inserts text without Enter/Tab key events. Terminal multiline input is rejected by TYPE_ONLY because a terminal may execute pasted lines. No real desktop or browser interaction was performed.
+Verified both via unit regression suite (8-case Phase 4 matrix) and live isolated Playwright Chromium forms (`page.keyboard.insert_text` preserves `\n` and `\t` without triggering form submission).
 
-## Reminders and memory
+## Reminders, memory, calendar, and email
 
-Reminders are stored in persistent SQLite by the active reminder action and worker, with recurrence, status management and OS wake-up registration. Tests cover persistence and service behavior. Windows/macOS/Linux scheduled wake-up registration and delivery were not exercised on real schedulers. The generic `core/scheduler.py` exists but is not the reminder action's active storage path.
+- **Reminders (`actions/reminder.py`, `workers/reminder_worker.py`):** SQLite CRUD (`create`, `list`, `get`, `snooze`, `reschedule`, `complete`, `dismiss`, `cancel`), timezone storage, RFC 5545 recurrence (`DAILY`/`WEEKLY`/`MONTHLY`), and interrupted-delivery recovery (`recover_inflight`) pass across DB close/reopen. OS scheduler registration uses `workers/reminder_service.py` (stubbed in unit tests; not triggered against live OS Task Scheduler to avoid mutating host tasks).
+- **Memory (`memory/memory_manager.py`):** Snake_case key search (`search_memory("acceptance_pref")`), JSON persistence/reload, update, and invalid-write safety verified (`0.484 ms` recall latency).
+- **Calendar (`workers/calendar_worker.py`):** SQLite connection leak fixed with `@contextlib.contextmanager` + `__enter__/__exit__/close`; interval conflict/CRUD verified in isolated DB. External Google Calendar OAuth (`credentials.json`/`token.json`) is **NOT CONFIGURED**.
+- **Email (`actions/send_message.py`):** SMTP/email credentials are **NOT CONFIGURED**; high-risk external message sending fails closed without HUD confirmation.
 
-Memory is loaded into the active prompt, retrieval is exposed through `recall_memory`, and writes go through a gateway handler that reports whether the requested value persisted. The prompt now directs MAX not to invent memory or store sensitive information without explicit permission.
+## Full acceptance metrics & remaining gaps
 
-## Remaining evidence gaps
-
-- No live Gemini, website, physical desktop, webcam, OS scheduler or Freefall service session was exercised.
-- LAYA real-model inference, latency, weights and resource requirements remain unverified; deterministic fallback is active by default.
-- LAYA browser and guardrail modules remain dormant.
-- Sensitive-information confirmation before website entry remains out of scope by the user's earlier instruction.
-- TYPE_ONLY behavior was tested with local mocked providers; model tool selection and actual OS text rendering remain unverified.
-
-## Test evidence
-
-The full local suite and syntax checks are reported in the final response. Mock-based tests are identified as such; they are not counted as live-provider verification.
+See the full 35-tool + 4-CLI routing matrix, daily activity acceptance table, and latency/resource benchmarks in [FINAL_ACCEPTANCE_REPORT.md](../evidence/acceptance/FINAL_ACCEPTANCE_REPORT.md).

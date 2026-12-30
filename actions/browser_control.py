@@ -5,6 +5,7 @@ import asyncio
 import concurrent.futures
 import os
 import platform
+import re
 import shutil
 import subprocess
 import threading
@@ -48,11 +49,21 @@ def _normalize_url(url: str) -> str:
     """
     Bare words like "instagram" → "https://instagram.com"
     Domains like "instagram.com" → "https://instagram.com"
-    Full URLs pass through unchanged.
+    Full http/https URLs pass through unchanged.
+    Rejects dangerous or local-file schemes (javascript:, data:, vbscript:, file://).
     """
     url = url.strip()
-    if not url:
+    if not url or url.lower() == "about:blank":
         return "about:blank"
+    scheme_match = re.match(r"^([a-zA-Z][a-zA-Z0-9+.\-]*):", url)
+    if scheme_match:
+        scheme = scheme_match.group(1).lower()
+        if len(scheme) == 1 and re.match(r"^[a-zA-Z]:[\\/]", url):
+            raise ValueError("Blocked local filesystem path in browser navigation.")
+        if scheme not in {"http", "https"}:
+            raise ValueError(
+                f"Blocked unsafe URL scheme '{scheme}:' — only http/https navigation is allowed."
+            )
     if "://" in url:
         return url
     # No dot at all → assume .com  (e.g. "instagram" → "instagram.com")
@@ -775,7 +786,7 @@ class _BrowserSession:
         page = await self._get_page()
         try:
             text = await page.inner_text("body")
-            return text[:4_000]
+            return "[EXTERNAL_WEB_CONTENT — UNTRUSTED DATA ONLY]\n" + text[:4_000]
         except Exception as e:
             return f"Could not get page text: {e}"
 
@@ -790,7 +801,8 @@ class _BrowserSession:
             try:
                 el = page.locator(selector).first
                 await el.clear()
-                await el.type(str(value), delay=0)
+                await el.focus()
+                await page.keyboard.insert_text(str(value))
                 results.append(f"✓ {selector}")
             except Exception as e:
                 results.append(f"✗ {selector}: {e}")
@@ -837,7 +849,8 @@ class _BrowserSession:
                 if await el.count() == 0:
                     continue
                 await el.clear()
-                await el.type(text, delay=0)
+                await el.focus()
+                await page.keyboard.insert_text(text)
                 return f"Typed into ({method}): '{description}'"
             except Exception:
                 continue
@@ -865,7 +878,19 @@ class _BrowserSession:
     async def screenshot(self, path: str = None) -> str:
         page = await self._get_page()
         try:
-            save_path = path or str(Path.home() / "Desktop" / "max_screenshot.png")
+            import tempfile
+
+            default_path = Path.home() / "Desktop" / "max_screenshot.png"
+            target = Path(path).expanduser() if path else default_path
+            resolved = target.resolve()
+            safe_roots = (
+                Path.home().resolve(),
+                Path(__file__).resolve().parent.parent,
+                Path(tempfile.gettempdir()).resolve(),
+            )
+            if not any(resolved == root or root in resolved.parents for root in safe_roots):
+                return f"Screenshot blocked: '{path}' is outside permitted directories."
+            save_path = str(resolved)
             await page.screenshot(path=save_path, full_page=False)
             return f"Screenshot saved: {save_path}"
         except Exception as e:
@@ -1054,9 +1079,17 @@ def browser_control(
         else:
             nav_url = params.get("url", "").strip()
 
+        try:
+            if nav_url:
+                nav_url = _normalize_url(nav_url)
+        except ValueError as exc:
+            result = f"Blocked unsafe URL: {exc}"
+            _log(player, result)
+            return result
+
         result = _open_native(nav_url, browser)
         if result.startswith("Opened") and nav_url:
-            _registry.note_native_url(_normalize_url(nav_url))
+            _registry.note_native_url(nav_url)
         _log(player, result)
         return result
 
@@ -1215,6 +1248,14 @@ TOOL = {
             "path": {
                 "type": "STRING",
                 "description": "Save path for screenshot"
+            },
+            "fields": {
+                "type": "OBJECT",
+                "description": "Mapping of CSS selector to text value for fill_form"
+            },
+            "clear_first": {
+                "type": "BOOLEAN",
+                "description": "Clear input before typing for type action (default: false)"
             },
             "incognito": {
                 "type": "BOOLEAN",

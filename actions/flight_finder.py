@@ -19,8 +19,8 @@ API_CONFIG_PATH = BASE_DIR / "config" / "api_keys.json"
 
 
 def _get_api_key() -> str:
-    with open(API_CONFIG_PATH, "r", encoding="utf-8") as f:
-        return json.load(f)["gemini_api_key"]
+    from core.llm.gemini_helper import require_gemini_api_key
+    return require_gemini_api_key()
 
 _MONTH_MAP: dict[str, int] = {
 
@@ -60,15 +60,15 @@ def _parse_date(raw: str) -> str:
             return val.strftime("%Y-%m-%d")
 
     try:
-        from google import genai as _genai
-        _client  = _genai.Client(api_key=_get_api_key())
-        response = _client.models.generate_content(
-            model="gemini-flash-lite-latest",
-            contents=(
+        from core.llm.gemini_helper import DEFAULT_LITE_MODELS, generate_content as _gemini_generate
+        response = _gemini_generate(
+            (
                 f"Today is {today.strftime('%Y-%m-%d')}. "
                 f"Convert this date expression to YYYY-MM-DD: '{raw}'. "
                 f"Return ONLY the date string, nothing else."
-            )
+            ),
+            models=DEFAULT_LITE_MODELS,
+            api_key=_get_api_key(),
         )
         result = response.text.strip()
         if re.match(r"\d{4}-\d{2}-\d{2}", result):
@@ -152,10 +152,9 @@ def _parse_flights_with_gemini(
     destination: str,
     date:        str,
 ) -> list[dict]:
-    from google import genai as _genai
     from google.genai import types
+    from core.llm.gemini_helper import generate_content as _gemini_generate
 
-    _client = _genai.Client(api_key=_get_api_key())
     prompt  = (
         f"Extract flight options from {origin} to {destination} on {date} "
         f"from this Google Flights page text:\n\n{raw_text[:12000]}\n\n"
@@ -166,9 +165,8 @@ def _parse_flights_with_gemini(
     )
 
     try:
-        response = _client.models.generate_content(
-            model="gemini-flash-latest",
-            contents=prompt,
+        response = _gemini_generate(
+            prompt,
             config=types.GenerateContentConfig(
                 system_instruction=(
                     "You are a flight data extraction expert. "
@@ -176,6 +174,7 @@ def _parse_flights_with_gemini(
                     "Return ONLY valid JSON — no markdown, no explanation."
                 )
             ),
+            api_key=_get_api_key(),
         )
         text     = re.sub(r"```(?:json)?", "", response.text).strip().rstrip("`").strip()
         flights  = json.loads(text)

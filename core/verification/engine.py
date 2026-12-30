@@ -245,10 +245,39 @@ class VerificationEngine:
                         return self.file_verifier.verify_file_content(path, snippet)
                     return self.file_verifier.verify_files_exist([path])
 
-        if action in ("run_command", "exec_command", "run_test"):
+        if action in ("run_command", "exec_command", "run_test", "terminal"):
             # Check exit code in output if present
             if isinstance(output, dict) and "exit_code" in output:
                 return self.process_verifier.verify_exit_code(output["exit_code"], expected_code=0)
+
+        if action == "reminder" and isinstance(output, dict):
+            rem_id = output.get("reminder_id") or output.get("id")
+            if isinstance(rem_id, str) and rem_id.strip():
+                try:
+                    from pathlib import Path
+                    from workers.reminder_worker import ReminderWorker
+                    db_path = output.get("db_path") or (Path.home() / ".MAX" / "reminders.db")
+                    with ReminderWorker(db_path) as worker:
+                        matches = [r for r in worker.list_reminders() if r.id == rem_id]
+                        if matches:
+                            return VerificationReport(
+                                outcome=VerificationOutcome.SUCCESS,
+                                level=VerificationLevel.L2_SEMANTIC,
+                                details={"reminder_id": rem_id, "status": matches[0].status},
+                            )
+                        return VerificationReport(
+                            outcome=VerificationOutcome.FAILURE,
+                            level=VerificationLevel.L2_SEMANTIC,
+                            details={"reminder_id": rem_id},
+                            errors=[f"Reminder '{rem_id}' was not found in database."],
+                        )
+                except Exception as exc:
+                    return VerificationReport(
+                        outcome=VerificationOutcome.UNKNOWN,
+                        level=VerificationLevel.L1_OBSERVATION,
+                        details={"reminder_id": rem_id, "error": str(exc)},
+                        errors=[str(exc)],
+                    )
 
         # An exception-free handler call proves only that Python returned. It
         # does not prove the requested state change happened. Keep the result

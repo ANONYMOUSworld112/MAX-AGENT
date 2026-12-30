@@ -82,7 +82,7 @@ class BudgetTracker:
             self.storage_path.parent.mkdir(parents=True, exist_ok=True)
             self.storage_path.write_text(json.dumps(self.data, indent=2), encoding="utf-8")
         except Exception as e:
-            logger.warning("Could not save budget tracking data: %e", e)
+            logger.warning("Could not save budget tracking data: %s", e)
 
     def check_budget(self) -> None:
         spend = self.data.get("total_spend_usd", 0.0)
@@ -123,6 +123,9 @@ class UnifiedLLMClient:
     def _calculate_cost(self, model: str, in_tokens: int, out_tokens: int) -> float:
         # Rates per 1M tokens
         rates = {
+            "gemini-3.5-flash-lite": (0.10, 0.40),
+            "gemini-flash-lite-latest": (0.10, 0.40),
+            "gemini-3.7-flash": (0.10, 0.40),
             "gemini-3.8-flash": (0.10, 0.40),
             "gemini-flash-latest": (0.10, 0.40),
             "gemini-2.0-flash": (0.10, 0.40),
@@ -230,7 +233,10 @@ class UnifiedLLMClient:
         from google import genai
         from google.genai import types
 
-        client = genai.Client(api_key=api_key)
+        client = genai.Client(
+            api_key=api_key,
+            http_options={"api_version": "v1beta", "timeout": int(self.config.llm.timeout_seconds * 1000)},
+        )
 
         # Build contents from messages
         contents = []
@@ -260,15 +266,35 @@ class UnifiedLLMClient:
             automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
         )
 
+        candidate_models = list(dict.fromkeys([
+            model_name,
+            "gemini-3.5-flash-lite",
+            "gemini-flash-lite-latest",
+        ]))
         loop = asyncio.get_running_loop()
-        resp = await loop.run_in_executor(
-            None,
-            lambda: client.models.generate_content(
-                model=model_name,
-                contents=contents,
-                config=config,
-            )
-        )
+        resp = None
+        last_exc: Exception | None = None
+        used_model = model_name
+        for idx, cand_model in enumerate(candidate_models):
+            try:
+                resp = await loop.run_in_executor(
+                    None,
+                    lambda m=cand_model: client.models.generate_content(
+                        model=m,
+                        contents=contents,
+                        config=config,
+                    )
+                )
+                used_model = cand_model
+                break
+            except Exception as exc:
+                last_exc = exc
+                msg = str(exc).upper()
+                if any(tok in msg for tok in ("404", "NOT_FOUND", "503", "UNAVAILABLE", "504", "DEADLINE_EXCEEDED")) and idx + 1 < len(candidate_models):
+                    continue
+                raise
+        if resp is None:
+            raise last_exc or RuntimeError("Gemini call failed with no response")
 
         tool_calls: list[ToolCallRequest] = []
         text_parts: list[str] = []
@@ -299,7 +325,7 @@ class UnifiedLLMClient:
             text="".join(text_parts),
             tool_calls=tool_calls,
             provider_used="gemini",
-            model_used=model_name,
+            model_used=used_model,
             input_tokens=in_tok,
             output_tokens=out_tok,
         )

@@ -34,7 +34,7 @@ class AssistantSettings(BaseModel):
 
 class LLMSettings(BaseModel):
     primary_provider: str = "gemini"
-    primary_model: str = "gemini-3.8-flash"
+    primary_model: str = "gemini-3.5-flash-lite"
     fallback_provider: str = "anthropic"
     fallback_model: str = "claude-sonnet-5-5"
     fast_voice_model: str = "claude-haiku-5-5"
@@ -116,6 +116,15 @@ class AppConfig(BaseSettings):
         if "gemini_api_key" not in merged and "gemini_api_key" in keys_data:
             merged["gemini_api_key"] = keys_data["gemini_api_key"]
             merged["GEMINI_API_KEY"] = keys_data["gemini_api_key"]
+        if not merged.get("gemini_api_key") and not os.environ.get("GEMINI_API_KEY"):
+            try:
+                from memory.config_manager import get_gemini_key
+                secure_key = get_gemini_key()
+                if secure_key:
+                    merged["gemini_api_key"] = secure_key
+                    merged["GEMINI_API_KEY"] = secure_key
+            except Exception:
+                pass
         if "anthropic_api_key" not in merged and "anthropic_api_key" in keys_data:
             merged["anthropic_api_key"] = keys_data["anthropic_api_key"]
             merged["ANTHROPIC_API_KEY"] = keys_data["anthropic_api_key"]

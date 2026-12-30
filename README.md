@@ -136,17 +136,27 @@ MAX's prompt and tool architecture are intended to support coding assistance, de
 
 ## Screenshots
 
-The following captures show the current PyQt UI shell rendered offline on 30 December 2026. They are screenshots of the real interface, but no Gemini session was connected; the `STARTING` and `Tool registry connecting` labels are expected in this offline preview.
+The following capture shows the live CyberBlack MAX desktop UI running on **30 December 2026** on Windows 11 with **`38` declared (`29` host-ready, `9` Freefall-gated)** tools, the loopback dashboard online, live Runtime/Tools subsystem cards, and Gemini Live connected (`SYS: MAX online.`):
+
+<div align="center">
+  <img src="docs/evidence/acceptance/max-desktop-acceptance.png" alt="Live CyberBlack MAX desktop interface on Windows 11 showing 29 of 38 ready tools, Runtime telemetry, and active Gemini Live connection" width="900" />
+  <p><em>Live CyberBlack MAX desktop interface &mdash; acceptance run, 30 December 2026.</em></p>
+</div>
+
+<details>
+<summary>Earlier offline UI shell previews (30 December 2026, pre-connection)</summary>
 
 <div align="center">
   <img src="docs/assets/screenshots/max-desktop-ui.png" alt="Current CyberBlack MAX desktop interface showing the workspace overview and message composer" width="900" />
-  <p><em>Current MAX workspace — offline UI preview, 30 December 2026.</em></p>
+  <p><em>Current MAX workspace &mdash; offline UI preview, 30 December 2026.</em></p>
 </div>
 
 <div align="center">
   <img src="docs/assets/screenshots/max-controls-ui.png" alt="Current CyberBlack MAX desktop interface with its controls drawer open" width="900" />
-  <p><em>Controls drawer — offline UI preview, 30 December 2026.</em></p>
+  <p><em>Controls drawer &mdash; offline UI preview, 30 December 2026.</em></p>
 </div>
+
+</details>
 
 ---
 
@@ -176,18 +186,20 @@ flowchart TD
 
 | Component | Responsibility |
 |---|---|
-| <code>main.py</code> | Desktop/live-session coordinator, system prompt loading and tool resolution |
-| <code>ui.py</code> and <code>ui/</code> | PyQt6 desktop interface and UI components |
-| <code>core/prompt.txt</code> | Active system prompt loaded by the main runtime |
-| <code>core/live_gateway.py</code> | Adapter layer for existing action/plugin handler contracts |
-| <code>core/gateway/</code> and <code>core/policy.py</code> | Execution lifecycle, policy decisions, confirmation, cancellation and audit |
-| <code>core/computer/router.py</code> | Explicit provider binding and serialized computer-resource access |
-| <code>core/freefall_runtime.py</code> | Direct Freefall local owner-control client and gateway adapter |
-| <code>actions/</code> | Discoverable action implementations |
-| <code>workers/</code> | Background and persistent worker services |
-| <code>memory/</code> | Memory loading, retrieval and persistence |
-| <code>dashboard/</code> | Optional local FastAPI dashboard |
-| <code>tests/</code> | Focused regression and integration-adapter tests |
+| `main.py` | Desktop/live-session coordinator, system prompt loading, and single-core session lifecycle |
+| `core/conversation_orchestrator.py` | Central single-assistant orchestrator (`IntentKind`, planning, context budget trimming; `core/agent_loop.py` alias) |
+| `core/tool_catalog.py` | Canonical `UnifiedToolCatalog` unifying inline, action, plugin, Freefall, and `tools/` specs with live availability probing |
+| `ui.py` and `ui/` | PyQt6 desktop interface, live Runtime/Tools subsystem telemetry cards, and UI components |
+| `core/prompt.txt` | Active system prompt loaded by the main runtime |
+| `core/live_gateway.py` | Adapter layer for existing action/plugin handler contracts |
+| `core/gateway/` and `core/policy.py` | Execution lifecycle, policy decisions, confirmation, cancellation, `ToolExecutionOutcome`, and audit |
+| `core/computer/router.py` | Explicit provider binding and serialized computer-resource access |
+| `core/freefall_runtime.py` | Direct Freefall local owner-control client and gateway adapter |
+| `actions/` | Discoverable action implementations (`project_builder`, `calendar`, `media_control`, `terminal`, `browser_control`, etc.) |
+| `workers/` | Background and persistent worker services |
+| `memory/` | Memory loading, atomic `.bak` persistence, retrieval, and secret exclusion |
+| `dashboard/` | Optional local FastAPI dashboard |
+| `tests/` | Focused regression and integration-adapter tests |
 
 ### Tool execution lifecycle
 
@@ -220,7 +232,7 @@ The following reflects the repository audit and the environment inspected on **3
 | Browser orchestrator and guardrails | Present as modules but not wired into the active browser/gateway path |
 | Live acceptance | Not completed |
 
-The local audit environment reported a user-site LAYA distribution, but that does not establish that a clean MAX installation includes a compatible package or model. Do not describe LAYA as a verified neural decision engine by default. Runtime counters and status are available through the LAYA status pathway; see [Runtime Capability Audit](docs/audit/RUNTIME_CAPABILITY_MATRIX.md).
+The local audit environment on 30 December 2026 did **not** have `laya` or model weights installed (`LAYA_ONLINE` unset runs `LAYA_FALLBACK_ACTIVE`; setting `LAYA_ONLINE=1` degrades safely to `LAYA_UNAVAILABLE` with `"No module named 'laya'"`). Do not describe LAYA as a verified neural decision engine by default. Runtime counters and status are available through the `laya_status` pathway; see [Runtime Capability Audit](docs/audit/RUNTIME_CAPABILITY_MATRIX.md).
 
 ### Freefall
 
@@ -243,7 +255,7 @@ Nine capabilities are declared:
 
 When MAX recognizes a type-only request, its deterministic guard is intended to insert the requested text and stop rather than submit, send, search or execute it. The current implementation separates literal text insertion from Enter/Tab key events; terminal multiline TYPE_ONLY input is rejected because pasted lines could execute.
 
-Local tests cover the guard and mocked provider behaviour. **A real desktop/browser session was not used for the audit**, so actual OS focus and text-rendering behaviour still need live acceptance testing.
+Local tests plus live Windows 11 isolated Playwright Chromium and Notepad checks verify literal text insertion (`page.keyboard.insert_text` in browser and literal Unicode keyboard input on desktop) without implicit Enter, form submission, or terminal execution.
 
 ### Reminders
 
@@ -271,6 +283,7 @@ Additional protections include:
 
 - Unknown tool names fail closed.
 - Gateway audit events redact argument values.
+- Sensitive data entry (<code>password</code>, <code>OTP</code>, <code>CVV</code>, <code>SSN</code>, or card-like payloads into browser or desktop inputs) escalates to <code>HIGH</code> risk requiring HUD confirmation.
 - Missing postcondition evidence is reported as <code>UNKNOWN</code>, not success.
 - Cancellation tokens are checked around registered handler execution.
 - The Stop pathway propagates cancellation to active handlers and Freefall where supported.
@@ -349,7 +362,7 @@ Copy-Item config/api_keys.example.json config/api_keys.json
 cp config/api_keys.example.json config/api_keys.json
 ```
 
-Add your Gemini API key using the key name expected by the example file. The live application reads <code>config/api_keys.json</code>. This file is intended for local credentials and must remain untracked.
+Add your Gemini API key during MAX setup or via `GEMINI_API_KEY`. `memory/config_manager.py` encrypts API keys in Windows DPAPI / OS keyring and keeps `config/api_keys.json` free of plaintext keys; this file must remain untracked.
 
 ---
 
@@ -450,16 +463,16 @@ MAX-AGENT/
 
 The following are explicit project boundaries in the latest audit:
 
-1. **Not production-certified:** full install, upgrade, rollback, audio, browser, UI and native desktop acceptance still needs to be completed per platform.
-2. **Gemini Live not live-tested in the audit:** the prompt-loading and tool wiring were inspected, but no real Gemini Live session was started.
-3. **Freefall is not live-verified:** the MAX adapter is tested with fake endpoints, but the Freefall service was not available on the audited machine.
-4. **LAYA neural inference is unverified:** deterministic fallback is active by default; real model resources and inference were not validated.
+1. **Not multi-platform certified:** Windows 11 Build 26300 x64 GUI, CLI, dashboard, browser, filesystem, terminal, reminder/memory, and Gemini Live acceptance checks passed on 30 December 2026; macOS and Linux desktop acceptance remain unverified.
+2. **External cloud quotas and optional credentials:** Grounded Google Search (`web_search`) fell back to DuckDuckGo when the API quota returned `429 RESOURCE_EXHAUSTED`. Google Calendar OAuth and SMTP/IMAP email credentials are not configured in this checkout.
+3. **Freefall is not live-verified:** the MAX adapter passes fake loopback owner-token tests (all 9 capabilities), while live discovery is `BLOCKED` because Freefall is not installed/running on this host.
+4. **LAYA neural inference is unverified:** `laya` and weights are not installed locally; deterministic fallback (`LAYA_FALLBACK_ACTIVE`) is active and verified, while `LAYA_ONLINE=1` fails safely to `LAYA_UNAVAILABLE`.
 5. **Screenshot-to-model delivery is withheld:** Freefall JPEG observations are not passed into Gemini until freshness and privacy metadata can be verified.
 6. **Platform readiness varies:** Windows was the audit environment; macOS/Linux MAX desktop acceptance remains incomplete.
 7. **Some modules are not active integrations:** the LAYA browser orchestrator and guardrails module are not wired into the current active browser/gateway path.
 8. **External side effects need their own proof:** an exception-free handler result is not enough to confirm that a message, form submission or other external change succeeded.
 
-The project audit documents additional gaps and evidence in [docs/audit/](docs/audit/).
+The project audit and live acceptance evidence are documented in [docs/audit/](docs/audit/) and [docs/evidence/acceptance/FINAL_ACCEPTANCE_REPORT.md](docs/evidence/acceptance/FINAL_ACCEPTANCE_REPORT.md).
 
 ---
 
@@ -474,6 +487,11 @@ The project audit documents additional gaps and evidence in [docs/audit/](docs/a
 | [Runtime Capability Audit](docs/audit/RUNTIME_CAPABILITY_MATRIX.md) | LAYA, Freefall and live-path evidence |
 | [Final Implementation Report](docs/audit/FINAL_REPORT.md) | Cleanup history, tests and remaining work |
 | [Platform Support](docs/platform-support.md) | OS-specific readiness |
+| [Final Acceptance Report](docs/evidence/acceptance/FINAL_ACCEPTANCE_REPORT.md) | Live launch, tool routing, daily workflow, LAYA, Freefall, and performance results |
+| [Acceptance Test Results](docs/evidence/acceptance/TEST_RESULTS.md) | Automated pytest, Playwright, Notepad, CLI, and Dashboard loopback checks |
+| [Runtime Capabilities & Matrix](docs/evidence/acceptance/RUNTIME_CAPABILITIES.md) | Full 38-tool registry table and D01–D20 daily activity matrix |
+| [Acceptance Security Audit](docs/evidence/acceptance/SECURITY_AUDIT.md) | Policy, KillSwitch, TYPE_ONLY, browser/FS confinement, and vault summary |
+| [Acceptance Performance Report](docs/evidence/acceptance/PERFORMANCE_REPORT.md) | Startup timings, tool latencies, and 30-cycle stability metrics |
 | [Security Threat Model](docs/security/THREAT_MODEL.md) | Security assumptions and threat boundaries |
 | [Test Strategy](docs/testing/TEST_STRATEGY.md) | Testing approach |
 | [Changelog](CHANGELOG.md) | Project changes |

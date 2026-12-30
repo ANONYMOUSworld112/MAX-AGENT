@@ -172,6 +172,15 @@ def trigger_kill_switch(reason: str = "Hotkey Ctrl+Alt+Shift+K activated") -> No
     # 1. Terminate all child worker and sandbox processes via Job Object
     _JOB_MANAGER.terminate_all()
 
+    # 1b. Synchronize max_infra KillSwitch used by desktop adapters
+    try:
+        from core.max_infra.kill_switch import KillSwitch
+        ks = KillSwitch.get_instance()
+        if not ks.is_tripped():
+            ks.trip(reason)
+    except Exception as e:
+        logger.warning("Could not synchronize max_infra KillSwitch on trip: %s", e)
+
     # 2. Execute all cancellation hooks
     for cb in list(_CANCEL_CALLBACKS):
         try:
@@ -185,6 +194,11 @@ def rearm() -> None:
     global _IS_ARMED
     with _LOCK:
         _IS_ARMED = True
+    try:
+        from core.max_infra.kill_switch import KillSwitch
+        KillSwitch.get_instance().rearm()
+    except Exception as e:
+        logger.warning("Could not synchronize max_infra KillSwitch on rearm: %s", e)
     logger.info("Safety kill switch re-armed. Tools unlocked.")
     print("[SAFETY]: System re-armed by boss. Operations permitted.")
 
@@ -210,7 +224,7 @@ class WatchdogHotkeyListener(threading.Thread):
         self._running = True
 
     def run(self) -> None:
-        """Attempt to listen via keyboard hooks or keyboard poller."""
+        """Attempt to listen via keyboard hooks, Win32 RegisterHotKey, or sleep loop."""
         try:
             # Try keyboard package if available
             import keyboard  # type: ignore
@@ -218,10 +232,46 @@ class WatchdogHotkeyListener(threading.Thread):
             keyboard.add_hotkey("pause", self.on_trigger)
             while self._running:
                 time.sleep(0.5)
+            return
         except Exception:
-            # Fallback polling loop / stdin trigger
-            while self._running:
-                time.sleep(1.0)
+            pass
+
+        if sys.platform == "win32":
+            try:
+                import ctypes
+                from ctypes import wintypes
+
+                user32 = ctypes.windll.user32
+                MOD_ALT = 0x0001
+                MOD_CONTROL = 0x0002
+                MOD_SHIFT = 0x0004
+                WM_HOTKEY = 0x0312
+                VK_PAUSE = 0x13
+                VK_K = 0x4B
+
+                hk_ctrl = user32.RegisterHotKey(None, 1, MOD_CONTROL | MOD_ALT | MOD_SHIFT, VK_K)
+                hk_pause = user32.RegisterHotKey(None, 2, 0, VK_PAUSE)
+                if hk_ctrl or hk_pause:
+                    msg = wintypes.MSG()
+                    PM_REMOVE = 0x0001
+                    while self._running:
+                        while user32.PeekMessageW(ctypes.byref(msg), None, 0, 0, PM_REMOVE):
+                            if msg.message == WM_HOTKEY:
+                                try:
+                                    self.on_trigger()
+                                except Exception:
+                                    pass
+                        time.sleep(0.05)
+                    if hk_ctrl:
+                        user32.UnregisterHotKey(None, 1)
+                    if hk_pause:
+                        user32.UnregisterHotKey(None, 2)
+                    return
+            except Exception:
+                pass
+
+        while self._running:
+            time.sleep(0.5)
 
     def stop(self) -> None:
         self._running = False

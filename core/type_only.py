@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 _LEAD = re.compile(
-    r"^\s*(?:(?:please|could you|can you|would you)\s+)*(?:just\s+)?(?:type|write|enter|fill)\b",
+    r"^\s*(?:(?:please|could you|can you|would you)\s+)*(?:(?:just|only|simply)\s+)?(?:type|write|enter|fill)\b",
     re.IGNORECASE,
 )
 _EXECUTE = re.compile(
@@ -16,7 +16,10 @@ _EXECUTE = re.compile(
 )
 _QUOTED = re.compile(r"(?:\"([^\"]*)\"|'([^']*)'|`([^`]*)`)")
 _TARGET = re.compile(r"\b(?:in|into|on|at)\s+(?:the\s+)?(.+?)\s*[.!?]*$", re.IGNORECASE)
-_VERB = re.compile(r"^\s*(?:(?:please|could you|can you|would you)\s+)*(?:just\s+)?(?:type|write|enter|fill)\s+", re.IGNORECASE)
+_VERB = re.compile(
+    r"^\s*(?:(?:please|could you|can you|would you)\s+)*(?:(?:just|only|simply)\s+)?(?:type|write|enter|fill)\s+",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)

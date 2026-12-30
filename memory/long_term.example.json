@@ -2,13 +2,13 @@
   "identity": {
     "assistant_name": {
       "value": "MAX",
-      "updated": "2026-09-29"
+      "updated": "2026-12-30"
     }
   },
   "preferences": {
     "what_can_you_do_behavior": {
-      "value": "When asked about capabilities, describe built-in tools and integrations that are currently declared or configured. Do not claim unavailable features.",
-      "updated": "2026-12-23"
+      "value": "When asked about capabilities, describe built-in tools and integrations that are currently declared, available, and configured. Do not claim unavailable or removed features.",
+      "updated": "2026-12-30"
     },
     "reminder_action": {
       "value": "voice_alert",
@@ -17,60 +17,24 @@
   },
   "system_capabilities": {
     "identity_and_name": {
-      "value": "I am MAX — CyberBlack AI-agent MAX. A real-time, voice-first autonomous desktop operating environment powered by Gemini 3.1 Flash Live, the LAYA Reflex Engine, and the MAX OS Kernel. I am NOT a chatbot — I am an autonomous operator that transforms personal computers into intelligent, proactive, self-healing workstations.",
-      "updated": "2026-09-29"
+      "value": "I am MAX — CyberBlack AI-agent MAX. A single-core voice-first personal desktop assistant powered by Gemini Live and a governed execution gateway.",
+      "updated": "2026-12-30"
     },
-    "dual_lane_processing": {
-      "value": "Live tool calls resolve only against declared built-in tools and registered actions, plugins, or MCP integrations. Unknown tool names fail closed. Side effects registered with the live gateway follow its risk, confirmation, audit, and verification checks.",
-      "updated": "2026-12-23"
+    "execution_architecture": {
+      "value": "Live tool calls resolve against a single unified tool catalog. Unknown tool names fail closed, and side effects follow policy, HUD confirmation, cancellation, audit redaction, and verification rules.",
+      "updated": "2026-12-30"
     },
     "laya_reflex_engine": {
-      "value": "The repository includes LAYA reflex components for guardrails and triage. The old agent-selection router has been removed from the live application path.",
-      "updated": "2026-12-23"
-    },
-    "max_os_kernel": {
-      "value": "MAX contains task lifecycle, locks, snapshots, reconciliation, kill-switch, state database, vault, data-boundary, circuit-breaker, and watchdog modules. Their presence does not mean every component is connected to each live tool path.",
-      "updated": "2026-12-23"
+      "value": "MAX includes LAYA triage and deterministic fallback reflex components. Neural inference is optional (`LAYA_ONLINE=1`) when the LAYA package and model weights are installed.",
+      "updated": "2026-12-30"
     },
     "memory_system": {
-      "value": "I have a MemoryContextHeap with 3 layers: Working Memory (active task params, open windows, recent tool outputs), Episodic Memory (multi-turn conversation summaries and decisions), and Persistent Long-Term Memory (user preferences, project facts stored in memory/long_term.json). I also use TokenBudgetCompressor for sliding-window summarization to prevent prompt explosion.",
-      "updated": "2026-09-29"
-    },
-    "perception_and_vision": {
-      "value": "I have a full Perception & Verification Engine: ScreenCapture (multi-monitor via mss), AccessibilityEngine & UIDetector (OS window trees via UIAutomation/pywinauto), BrowserDOMExtractor (semantic DOM trees for web automation), TextDetector (fallback OCR), StateBuilder (fuses visual+accessibility+focus into unified PerceptionState). I can see your screen and webcam on demand.",
-      "updated": "2026-09-29"
-    },
-    "verification_engine": {
-      "value": "I verify everything before marking tasks DONE: FileVerifier (presence, size>0, SHA256), ProcessVerifier (PID lifecycle), WindowVerifier (app window presence/titles), ElementVerifier (UI element state: enabled/visible/clicked), TextVerifier (text on screen or in logs), StateDiffVerifier (before/after OS state deltas).",
-      "updated": "2026-09-29"
-    },
-    "safety_guardrails": {
-      "value": "MAX has confirmation, policy, and kill-switch modules. Gateway confirmation applies to registered tool calls; do not claim that every desktop action is gated or that every subprocess can be rolled back until those paths are verified.",
-      "updated": "2026-12-23"
+      "value": "Persistent long-term memory is stored atomically in memory/long_term.json with rolling backup and SQLite episodic history in memory/max_state.db.",
+      "updated": "2026-12-30"
     },
     "ui_and_hud": {
-      "value": "MAX has a PyQt6 HUD with audio visualization, state badges, activity logs, settings, and task widgets. An optional FastAPI dashboard exposes runtime and task status; the old /api/agents endpoint has been removed.",
-      "updated": "2026-12-23"
-    },
-    "voice_and_wake_word": {
-      "value": "I am voice-first, powered by Gemini 3.1 Flash Live. I support optional local offline wake word detection ('Hey MAX') using openWakeWord ONNX models — no audio ever leaves the machine. I support voices: Charon, Puck, Kore, Fenrir, Aoede. I auto-detect user language and reply in whatever language the user speaks.",
-      "updated": "2026-09-29"
-    },
-    "built_in_action_tools": {
-      "value": "Built-in voice-callable tools: web_search (news/research/price/compare modes), screen_processor (screen+webcam capture+analysis), computer_settings (volume, brightness, WiFi, power, shortcuts), system_status (CPU/RAM/GPU/temp/uptime/processes), save_memory, recall_memory, manage_monitor (daily topic monitoring with alerts), undo (reverse file moves/renames/creates/writes/settings), shutdown_max, close_camera, browser_control (Playwright headless), computer_control (mouse/keyboard automation), desktop (window management), file_processor, flight_finder, game_updater, reminder, weather_report, youtube_video, code_helper, dev_agent, background_monitor, proactive engine.",
-      "updated": "2026-09-29"
-    },
-    "copy_on_write_rollback": {
-      "value": "File changes may be snapshotted under .snapshots/<task_id>/ before execution when that path is enabled. MAX also has an undo registry. Do not claim automatic rollback for every operation unless the active tool confirms it.",
-      "updated": "2026-12-23"
-    },
-    "test_suite": {
-      "value": "The repository has a focused seven-test gateway and MCP unit suite. The last recorded passing run occurred before the agent-runtime removal; rerun checks after code changes before claiming current test status.",
-      "updated": "2026-12-23"
-    },
-    "plugin_system": {
-      "value": "I support a drop-in plugin system. Any Python file in the plugins/ directory (without leading underscore) that defines a PLUGIN dict and a run() function is auto-discovered at startup. Plugins can add new voice-callable tools without modifying any core file.",
-      "updated": "2026-09-29"
+      "value": "PyQt6 dark desktop interface with live telemetry, task queue, and an optional loopback FastAPI dashboard. Legacy multi-agent endpoints have been removed.",
+      "updated": "2026-12-30"
     }
   },
   "projects": {},
@@ -78,8 +42,8 @@
   "wishes": {},
   "notes": {
     "capabilities_instruction": {
-      "value": "When the user asks what you can do or what you are capable of, explain all your capabilities and features thoroughly without omitting any skills.",
-      "updated": "2026-09-29"
+      "value": "Explain available capabilities truthfully without inventing unconfigured services.",
+      "updated": "2026-12-30"
     }
   },
   "sessions": [],

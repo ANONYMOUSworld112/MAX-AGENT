@@ -29,7 +29,7 @@ if hasattr(sys.stdout, "reconfigure"):
     except Exception:
         pass
 
-from core.agent_loop import AgentLoop
+from core.conversation_orchestrator import ConversationOrchestrator
 from core.config_loader import get_config
 from core.events import AuditWriter, EventBus
 from core.llm.client import LLMResponse, ToolCallRequest, UnifiedLLMClient
@@ -58,7 +58,7 @@ async def run_demo() -> None:
     persona_file = base_dir / "config" / "persona.md"
     persona_prompt = persona_file.read_text(encoding="utf-8") if persona_file.exists() else "You are FRIDAY."
 
-    agent = AgentLoop(
+    agent = ConversationOrchestrator(
         llm_client=llm_client,
         tool_registry=tool_registry,
         persona_prompt=persona_prompt,

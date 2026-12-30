@@ -85,10 +85,21 @@ def _get_os() -> str:
 
 
 def _get_api_key() -> str:
+    try:
+        from memory.config_manager import get_gemini_key
+        key = get_gemini_key()
+        if key:
+            return key
+    except Exception:
+        pass
     return _load_config().get("gemini_api_key", "")
+
+import tempfile as _tempfile
 
 _SAFE_SCREENSHOT_ROOTS = (
     Path.home(),
+    _BASE,
+    Path(_tempfile.gettempdir()),
 )
 
 def _safe_screenshot_path(requested: str | None) -> Path:
@@ -365,13 +376,23 @@ def _focus_window(title: str) -> str:
 
     if os_name == "windows":
         try:
-            script = f'(New-Object -ComObject WScript.Shell).AppActivate("{title}")'
-            subprocess.run(
+            from core.adapters import get_desktop_adapter
+            if get_desktop_adapter().focus_window(title):
+                time.sleep(0.3)
+                return f"Focused window: {title}"
+        except Exception:
+            pass
+        try:
+            safe_title = str(title).replace('"', '`"')
+            script = f'(New-Object -ComObject WScript.Shell).AppActivate("{safe_title}")'
+            proc = subprocess.run(
                 ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
-                capture_output=True, timeout=5, **_WIN_HIDE,
+                capture_output=True, text=True, timeout=5, **_WIN_HIDE,
             )
-            time.sleep(0.3)
-            return f"Focused window: {title}"
+            if proc.returncode == 0 and "true" in (proc.stdout or "").lower():
+                time.sleep(0.3)
+                return f"Focused window: {title}"
+            return f"focus_window (Windows): window not found for '{title}'"
         except Exception as e:
             return f"focus_window (Windows) failed: {e}"
 
@@ -422,8 +443,8 @@ def _screen_find(description: str) -> tuple[int, int] | None:
         return None
 
     try:
-        from google import genai
         from google.genai import types as gtypes
+        from core.llm.gemini_helper import DEFAULT_LITE_MODELS, generate_content as _gemini_generate
 
         _require_pyautogui()
         w, h  = pyautogui.size()
@@ -432,7 +453,6 @@ def _screen_find(description: str) -> tuple[int, int] | None:
         img.save(buf, format="PNG")
         image_bytes = buf.getvalue()
 
-        client = genai.Client(api_key=api_key)
         prompt = (
             f"This is a screenshot of a {w}×{h} pixel screen. "
             f"Locate the UI element described as: '{description}'. "
@@ -441,12 +461,13 @@ def _screen_find(description: str) -> tuple[int, int] | None:
             f"If the element is not visible, reply: NOT_FOUND"
         )
 
-        response = client.models.generate_content(
-            model="gemini-flash-lite-latest",
-            contents=[
+        response = _gemini_generate(
+            [
                 gtypes.Part.from_bytes(data=image_bytes, mime_type="image/png"),
                 prompt,
             ],
+            models=DEFAULT_LITE_MODELS,
+            api_key=api_key,
         )
 
         text = (response.text or "").strip()
@@ -607,6 +628,15 @@ def computer_control(
         if action == "clear_field":
             return _clear_field()
 
+        if action == "active_window":
+            from core.adapters import get_desktop_adapter
+            win = get_desktop_adapter().get_active_window()
+            return json.dumps(win, ensure_ascii=False) if win else "No active window detected."
+
+        if action == "list_windows":
+            from core.adapters import get_desktop_adapter
+            return json.dumps(get_desktop_adapter().list_windows()[:50], ensure_ascii=False)
+
         if action == "focus_window":
             return _focus_window(params.get("title", ""))
 
@@ -641,7 +671,7 @@ TOOL = {
         "properties": {
             "action": {
                 "type": "STRING",
-                "description": "type (insert text at caret) | smart_type (replace field) | click | double_click | right_click | hotkey | press | scroll | move | copy | paste | screenshot | wait | clear_field | focus_window | screen_find | screen_click | random_data | user_data. type/smart_type insert text; embedded newline/tab characters do not press Enter/Tab. Use press/hotkey separately for explicit keypresses. paste is only for explicit paste requests."
+                "description": "type (insert text at caret) | smart_type (replace field) | click | double_click | right_click | hotkey | press | scroll | move | copy | paste | screenshot | wait | clear_field | focus_window | active_window | list_windows | screen_find | screen_click | random_data | user_data. type/smart_type insert text; embedded newline/tab characters do not press Enter/Tab. Use press/hotkey separately for explicit keypresses. paste is only for explicit paste requests."
             },
             "text": {
                 "type": "STRING",
