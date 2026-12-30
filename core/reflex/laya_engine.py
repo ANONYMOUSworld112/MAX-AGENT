@@ -12,7 +12,11 @@ Uses laya.Router when checkpoints are present, with deterministic fallback.
 from __future__ import annotations
 
 import logging
+import math
 import os
+import statistics
+import threading
+import time
 from typing import Any, Dict, List, Optional, Tuple
 
 logger = logging.getLogger("max.reflex.laya_engine")
@@ -22,6 +26,16 @@ class LayaReflexEngine:
     def __init__(self, fallback_mode: bool = False) -> None:
         self.fallback_mode = fallback_mode
         self._router = None
+        self._router_ready = False
+        self._status = "LAYA_FALLBACK_ACTIVE"
+        self._failure_reason = ""
+        self._latencies_ms: list[float] = []
+        self._neural_decisions = 0
+        self._fallback_decisions = 0
+        self._failed_predictions = 0
+        self._invalid_decisions = 0
+        self._recovery_events = 0
+        self._metrics_lock = threading.Lock()
 
         if not fallback_mode:
             # Fast deterministic reflex by default; enable LAYA_ONLINE=1 to connect to neural weights
@@ -42,20 +56,92 @@ class LayaReflexEngine:
                     # Initialize Router without blocking full preloads immediately
                     self._router = laya.Router(preload=False)
                     logger.info("Laya Router initialized successfully.")
-                except Exception as exc:
-                    logger.warning("Could not initialize native Laya Router (%s), using fallback mode.", exc)
+                except ModuleNotFoundError as exc:
+                    self._status = "LAYA_UNAVAILABLE"
+                    self._failure_reason = str(exc)
+                    logger.warning("LAYA is unavailable; deterministic fallback is active: %s", exc)
                     self.fallback_mode = True
+                except Exception as exc:
+                    self._status = "LAYA_INITIALIZATION_FAILED"
+                    self._failure_reason = f"{type(exc).__name__}: {exc}"
+                    logger.warning("Could not initialize native LAYA Router; deterministic fallback is active: %s", exc)
+                    self.fallback_mode = True
+                else:
+                    self._router_ready = True
+
+    @property
+    def status(self) -> str:
+        return self._status
+
+    @property
+    def failure_reason(self) -> str:
+        return self._failure_reason
+
+    @property
+    def neural_ready(self) -> bool:
+        return self._router_ready and self._router is not None
+
+    def record_invalid_decision(self) -> None:
+        with self._metrics_lock:
+            self._invalid_decisions += 1
+
+    def record_recovery_event(self) -> None:
+        with self._metrics_lock:
+            self._recovery_events += 1
+
+    def record_fallback_decision(self, latency_ms: float = 0.0) -> None:
+        with self._metrics_lock:
+            self._fallback_decisions += 1
+            self._latencies_ms.append(max(0.0, float(latency_ms)))
+
+    def metrics(self) -> Dict[str, Any]:
+        with self._metrics_lock:
+            latencies = sorted(self._latencies_ms)
+            def percentile(p: float) -> float:
+                if not latencies:
+                    return 0.0
+                index = max(0, min(len(latencies) - 1, math.ceil(len(latencies) * p) - 1))
+                return round(latencies[index], 3)
+            return {
+                "status": self._status,
+                "router_initialized": self._router_ready,
+                "decision_count": self._neural_decisions + self._fallback_decisions,
+                "neural_decision_count": self._neural_decisions,
+                "fallback_decision_count": self._fallback_decisions,
+                "failed_predictions": self._failed_predictions,
+                "invalid_decisions": self._invalid_decisions,
+                "recovery_events": self._recovery_events,
+                "average_latency_ms": round(statistics.fmean(latencies), 3) if latencies else 0.0,
+                "p50_latency_ms": percentile(0.50),
+                "p95_latency_ms": percentile(0.95),
+                "failure_reason": self._failure_reason,
+            }
 
     def decide(self, state: str, questions: Dict[str, Any]) -> Dict[str, Any]:
         """Evaluates arbitrary typed questions against state string."""
-        if not self.fallback_mode and self._router is not None:
+        started = time.perf_counter()
+        if self._router_ready and self._router is not None:
             try:
                 res = self._router.predict(state, questions)
-                return res.get("answers", {})
+                if not isinstance(res, dict) or not isinstance(res.get("answers"), dict):
+                    self.record_invalid_decision()
+                    raise ValueError("LAYA returned an invalid answer payload")
+                with self._metrics_lock:
+                    self._latencies_ms.append((time.perf_counter() - started) * 1000)
+                    self._neural_decisions += 1
+                    self._status = "LAYA_NEURAL_ACTIVE"
+                return res["answers"]
             except Exception as exc:
-                logger.warning("Laya router prediction failed, falling back: %s", exc)
+                with self._metrics_lock:
+                    self._failed_predictions += 1
+                    self._failure_reason = f"{type(exc).__name__}: {exc}"
+                    self._status = "LAYA_FALLBACK_ACTIVE"
+                logger.warning("LAYA prediction failed; deterministic fallback is active: %s", exc)
 
         # Deterministic fallback implementation
+        with self._metrics_lock:
+            self._latencies_ms.append((time.perf_counter() - started) * 1000)
+            self._fallback_decisions += 1
         answers: Dict[str, Any] = {}
         for q_name, q_spec in questions.items():
             q_type = q_spec.get("type", "choice")

@@ -49,6 +49,30 @@ def test_windows_control_call_uses_owner_token_and_loopback(monkeypatch, tmp_pat
     assert json.loads(fake.sent) == {"op": "tasks", "token": token}
 
 
+def test_posix_control_call_reads_and_sends_unix_socket_token(monkeypatch, tmp_path: Path):
+    token = "c" * 64
+    endpoint = tmp_path / ".freefall"
+    endpoint.mkdir()
+    (endpoint / "control-8765.token").write_text(token)
+    fake = FakeSocket(b'{"value":{"state":"idle"}}\n')
+    monkeypatch.setattr("core.freefall_runtime.socket.AF_UNIX", 1, raising=False)
+    monkeypatch.setattr("core.freefall_runtime.socket.socket", lambda *_args: fake)
+
+    result = FreefallControlClient(home=tmp_path, platform_name="posix").call("tasks")
+
+    assert result == {"state": "idle"}
+    assert fake.address == str(endpoint / "control-8765.sock")
+    assert json.loads(fake.sent) == {"op": "tasks", "token": token}
+
+
+def test_posix_control_call_fails_closed_without_token(tmp_path: Path):
+    (tmp_path / ".freefall").mkdir()
+    client = FreefallControlClient(home=tmp_path, platform_name="posix")
+
+    with pytest.raises(ConnectionError, match="control token is missing"):
+        client.call("tasks")
+
+
 def test_freefall_stop_uses_independent_control_connection(monkeypatch, tmp_path: Path):
     token = "b" * 64
     endpoint = tmp_path / ".freefall"

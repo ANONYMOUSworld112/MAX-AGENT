@@ -225,10 +225,9 @@ def _send_unicode_windows(text: str) -> None:
 
 
 def _type(text: str, interval: float = 0.005) -> str:
-    """Send text as keyboard input, without clipboard use or long per-key pauses."""
+    """Insert text without turning embedded newlines/tabs into keypresses."""
     _require_pyautogui()
     text = str(text or "")
-    normalized = text.replace("\r\n", "\n").replace("\r", "\n")
     with _INPUT_STATE_LOCK:
         generation = _INPUT_CANCEL_GENERATION
     # PyAutoGUI applies its global PAUSE after every key. Temporarily disable it
@@ -238,24 +237,32 @@ def _type(text: str, interval: float = 0.005) -> str:
         try:
             if old_pause is not None:
                 pyautogui.PAUSE = 0
-            for part in re.split(r"([\n\t])", normalized):
+            needs_literal_insertion = (
+                "\n" in text or "\r" in text or "\t" in text
+                or (platform.system() != "Windows" and not text.isascii())
+            )
+            if needs_literal_insertion:
+                if not _PYPERCLIP:
+                    raise RuntimeError(
+                        "This text needs literal clipboard insertion; pyperclip is unavailable, so it was not typed."
+                    )
                 if _input_cancelled(generation):
-                    break
-                if part == "\n":
-                    pyautogui.press("enter")
-                elif part == "\t":
-                    pyautogui.press("tab")
-                elif part:
-                    for segment in re.split(r"([^\x00-\x7f])", part):
-                        if not segment or _input_cancelled(generation):
-                            continue
-                        if segment.isascii():
-                            for offset in range(0, len(segment), 32):
-                                if _input_cancelled(generation):
-                                    break
-                                pyautogui.typewrite(segment[offset:offset + 32], interval=interval)
-                        else:
-                            _send_unicode_windows(segment)
+                    return "Typing cancelled before text insertion."
+                pyperclip.copy(text)
+                if not _input_cancelled(generation):
+                    paste_key = "command" if _get_os() == "mac" else "ctrl"
+                    pyautogui.hotkey(paste_key, "v")
+            else:
+                for segment in re.split(r"([^\x00-\x7f])", text):
+                    if not segment or _input_cancelled(generation):
+                        continue
+                    if segment.isascii():
+                        for offset in range(0, len(segment), 32):
+                            if _input_cancelled(generation):
+                                break
+                            pyautogui.typewrite(segment[offset:offset + 32], interval=interval)
+                    else:
+                        _send_unicode_windows(segment)
         finally:
             if old_pause is not None:
                 pyautogui.PAUSE = old_pause
@@ -628,13 +635,13 @@ def computer_control(
 # ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
 TOOL = {
     "name": "computer_control",
-    "description": "Direct computer control. For typing into a named visible field, use type with description set to that field; MAX finds and clicks it before typing and returns without typing if it cannot find the field. Use type without description only when the existing caret is clearly the target. Use smart_type only when asked to replace the focused field. Use paste only when the user explicitly asks to paste.",
+    "description": "Direct computer control. For typing into a named visible field, use type with description set to that field; MAX finds and clicks it before typing and returns without typing if it cannot find the field. Use type without description only when the existing caret is clearly the target. Use smart_type only when asked to replace the focused field. Text insertion preserves newline and tab characters without sending Enter or Tab keypresses. Use the separate press/hotkey actions only when the user explicitly requests a keypress. The paste action is for explicit paste requests.",
     "parameters": {
         "type": "OBJECT",
         "properties": {
             "action": {
                 "type": "STRING",
-                "description": "type (type at caret) | smart_type (replace field) | click | double_click | right_click | hotkey | press | scroll | move | copy | paste | screenshot | wait | clear_field | focus_window | screen_find | screen_click | random_data | user_data. type/smart_type send keyboard input; paste uses the clipboard and is only for explicit paste requests."
+                "description": "type (insert text at caret) | smart_type (replace field) | click | double_click | right_click | hotkey | press | scroll | move | copy | paste | screenshot | wait | clear_field | focus_window | screen_find | screen_click | random_data | user_data. type/smart_type insert text; embedded newline/tab characters do not press Enter/Tab. Use press/hotkey separately for explicit keypresses. paste is only for explicit paste requests."
             },
             "text": {
                 "type": "STRING",

@@ -106,7 +106,9 @@ The primary entry point is `main.py`. It creates the desktop UI, starts a Gemini
 
 **Version 3 cleanup (2026-12-23):** Removed the 33-agent runtime, its tool declarations, direct dispatch, fallback routing, and dashboard endpoint. Unknown tool names now fail closed. Built-in inline tools, discovered action/plugin handlers, and direct Freefall control calls use MAX's execution gateway. There is no MCP layer. Freefall's Windows client is a separate upstream preview runtime and is not bundled here. No platform has passed MAX's full desktop acceptance suite. See the [Freefall integration](docs/architecture/FREEFALL_INTEGRATION.md), [execution pipeline](docs/architecture/EXECUTION_PIPELINE.md), and [platform evidence](docs/platform-support.md).
 
-**Execution permissions:** Risky actions require confirmation by default. Set `MAX_FULL_ACCESS=1` before launch to skip MAX's HUD and typed-phrase confirmations for policy-allowed actions. Explicitly prohibited actions remain blocked, and Freefall still applies its own runtime safety rules.
+**Execution permissions:** Routine low- and medium-risk actions run without repeated confirmation by default. Set `MAX_FULL_ACCESS=0` before launch to restore routine confirmations. High-risk and critical actions remain gated, explicitly prohibited actions remain blocked, and Freefall still applies its own runtime safety rules.
+
+Reminder persistence and its current delivery boundary are documented in [docs/architecture/REMINDERS.md](docs/architecture/REMINDERS.md). Reminders survive MAX restarts; the live MAX session must currently be running at delivery time.
 
 ---
 

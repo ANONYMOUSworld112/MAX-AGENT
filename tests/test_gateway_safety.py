@@ -79,6 +79,18 @@ def test_full_access_executes_routine_actions_without_confirmation():
     gateway.shutdown()
 
 
+def test_default_autonomous_policy_executes_routine_browser_and_desktop_actions(monkeypatch):
+    monkeypatch.delenv("MAX_FULL_ACCESS", raising=False)
+    gateway = ExecutionGateway()
+    for action in ("browser_control", "computer_control", "freefall_run_task", "freefall_point"):
+        gateway.register_action_risk(action, RiskLevel.MEDIUM)
+        gateway.register_handler(action, lambda _name, _params: {"verified": True})
+        request = ActionRequest(action=action, parameters={"action": "click"},
+                                risk_level=RiskLevel.MEDIUM, channel_trust=ChannelTrust.SEMI_TRUSTED)
+        assert gateway.execute(request).success is True
+    gateway.shutdown()
+
+
 def test_full_access_keeps_package_install_behind_confirmation():
     gateway = ExecutionGateway(full_access=True)
     gateway.register_handler("pip_install", lambda _name, _params: {"verified": True})

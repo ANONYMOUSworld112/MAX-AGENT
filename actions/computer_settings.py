@@ -904,7 +904,7 @@ def computer_settings(
 # ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
 TOOL = {
     "name": "computer_settings",
-    "description": "Controls the computer: volume, brightness, window management, keyboard shortcuts, typing text on screen, closing apps, fullscreen, dark mode, WiFi, restart, shutdown, scrolling, tab management, zoom, screenshots, lock screen, refresh/reload page. Use for ANY single computer control command. Restart, shutdown and toggle_wifi require HUD confirmation by default; MAX_FULL_ACCESS=1 skips MAX confirmation. Volume, brightness and dark mode can be reversed with the `undo` tool.",
+    "description": "Controls the computer: volume, brightness, window management, keyboard shortcuts, typing text on screen, closing apps, fullscreen, dark mode, WiFi, restart, shutdown, scrolling, tab management, zoom, screenshots, lock screen, refresh/reload page. Use for ANY single computer control command. Restart, shutdown and toggle_wifi retain their explicit safety gate. Routine actions run autonomously by default; MAX_FULL_ACCESS=0 restores routine prompts. Volume, brightness and dark mode can be reversed with the undo tool.",
     "parameters": {
         "type": "OBJECT",
         "properties": {

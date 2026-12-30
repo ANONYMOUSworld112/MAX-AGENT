@@ -48,7 +48,7 @@ _FREEFALL_TOOLS: dict[str, tuple[str, dict[str, Any], RiskLevel]] = {
             "mode": {"type": "STRING", "enum": ["dry-run", "guide"]},
             "provider": {"type": "STRING"}, "decider": {"type": "STRING"},
         }, "required": ["text", "mode"],
-    }, RiskLevel.HIGH),
+    }, RiskLevel.MEDIUM),
     "freefall_task_status": ("Get the current state and outcome of one Freefall task.", {
         "type": "OBJECT", "properties": {"id": {"type": "INTEGER"}}, "required": ["id"],
     }, RiskLevel.LOW),
@@ -58,11 +58,11 @@ _FREEFALL_TOOLS: dict[str, tuple[str, dict[str, Any], RiskLevel]] = {
     "freefall_act": ("Send validated command lines through Freefall's safety gate.", {
         "type": "OBJECT", "properties": {"lines": {"type": "ARRAY", "items": {"type": "STRING"}}},
         "required": ["lines"],
-    }, RiskLevel.HIGH),
+    }, RiskLevel.MEDIUM),
     "freefall_point": ("Ask Freefall's pointer lane to perform one short mouse instruction.", {
         "type": "OBJECT", "properties": {"instruction": {"type": "STRING"}},
         "required": ["instruction"],
-    }, RiskLevel.HIGH),
+    }, RiskLevel.MEDIUM),
     "freefall_decide": ("Ask Freefall decision questions about the current desktop frame.", {
         "type": "OBJECT", "properties": {"questions": {"type": "ARRAY", "items": {
             "type": "OBJECT", "properties": {
@@ -115,7 +115,20 @@ class FreefallControlClient:
             request = {**request, "token": token}
         else:
             address = str(self.home / ".freefall" / f"control-{self.port}.sock")
-            family = socket.AF_UNIX
+            token_path = self.home / ".freefall" / f"control-{self.port}.token"
+            try:
+                token = token_path.read_text(encoding="utf-8").strip()
+            except FileNotFoundError as exc:
+                raise ConnectionError("Freefall is not running (control token is missing).") from exc
+            except OSError as exc:
+                raise ConnectionError("Freefall control token is unreadable.") from exc
+            if not re.fullmatch(r"[0-9a-fA-F]{64}", token):
+                raise ValueError("invalid Freefall control token")
+            request = {**request, "token": token}
+            try:
+                family = socket.AF_UNIX
+            except AttributeError as exc:
+                raise OSError("Unix-domain sockets are unavailable on this platform") from exc
 
         wire = (json.dumps(request, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
         if len(wire) > MAX_REPLY_BYTES:

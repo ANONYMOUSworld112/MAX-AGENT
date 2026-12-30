@@ -746,7 +746,10 @@ class _BrowserSession:
             el = page.locator(selector).first if selector else page.locator(":focus")
             if clear_first:
                 await el.clear()
-            await el.type(text, delay=0)
+            await el.focus()
+            # insert_text sends text data rather than keyboard events. Newlines
+            # and tabs therefore remain content and cannot submit or move focus.
+            await page.keyboard.insert_text(str(text))
             return "Text typed."
         except Exception as e:
             return f"Type error: {e}"

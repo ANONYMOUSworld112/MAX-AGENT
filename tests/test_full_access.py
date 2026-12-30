@@ -1,4 +1,15 @@
 from core import confirm
+from core.access_mode import full_access_enabled
+
+
+def test_autonomous_mode_is_enabled_by_default(monkeypatch):
+    monkeypatch.delenv("MAX_FULL_ACCESS", raising=False)
+    assert full_access_enabled() is True
+
+
+def test_autonomous_mode_can_be_disabled(monkeypatch):
+    monkeypatch.setenv("MAX_FULL_ACCESS", "0")
+    assert full_access_enabled() is False
 
 
 def test_full_access_does_not_skip_irreversible_confirmation(monkeypatch):

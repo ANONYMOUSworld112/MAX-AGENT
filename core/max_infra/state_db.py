@@ -33,6 +33,12 @@ class StateDB:
         if auto_init:
             self.initialize()
 
+    def __enter__(self) -> "StateDB":
+        return self
+
+    def __exit__(self, *_args: object) -> None:
+        self.close()
+
     def _get_connection(self) -> sqlite3.Connection:
         if self._conn is None:
             parent = os.path.dirname(self.db_path)
@@ -112,6 +118,31 @@ class StateDB:
             res["payload"] = json.loads(res.get("payload_json") or "{}")
             res["metadata"] = json.loads(res.get("metadata_json") or "{}")
             return res
+
+    def list_tasks(self, status: Optional[str] = None, limit: int = 100) -> List[Dict[str, Any]]:
+        with self._lock:
+            conn = self._get_connection()
+            if status:
+                rows = conn.execute("SELECT * FROM tasks WHERE status=? ORDER BY updated_at DESC LIMIT ?", (status, limit)).fetchall()
+            else:
+                rows = conn.execute("SELECT * FROM tasks ORDER BY updated_at DESC LIMIT ?", (limit,)).fetchall()
+            results = []
+            for row in rows:
+                item = dict(row)
+                item["payload"] = json.loads(item.get("payload_json") or "{}")
+                item["metadata"] = json.loads(item.get("metadata_json") or "{}")
+                results.append(item)
+            return results
+
+    def recover_interrupted_tasks(self) -> int:
+        """Mark in-flight records interrupted after a process restart; never resume them."""
+        with self._lock:
+            conn = self._get_connection()
+            with conn:
+                cur = conn.execute(
+                    "UPDATE tasks SET status='INTERRUPTED', updated_at=CURRENT_TIMESTAMP WHERE status IN ('RUNNING','VERIFYING','RETRYING')"
+                )
+                return cur.rowcount
 
     def update_task_status(
         self,

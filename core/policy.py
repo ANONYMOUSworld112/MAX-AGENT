@@ -86,6 +86,11 @@ _RISK_TABLE: dict[str, RiskLevel] = {
     "git_commit": RiskLevel.MEDIUM,
     "create_project": RiskLevel.MEDIUM,
     "close_app": RiskLevel.MEDIUM,
+    # Routine desktop and browser work is authorized by the user's request.
+    # Keep host-level and external/destructive tools in the HIGH tier below.
+    "computer_control": RiskLevel.MEDIUM,
+    "browser_control": RiskLevel.MEDIUM,
+    "desktop_automation": RiskLevel.MEDIUM,
 
     # HIGH — Destructive or hard to reverse
     "delete_file": RiskLevel.HIGH,

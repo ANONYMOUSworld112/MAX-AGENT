@@ -59,6 +59,7 @@ tinytuya>=1.13.0
 comtypes>=1.2.0; sys_platform == "win32"
 pycaw>=20230407; sys_platform == "win32"
 win10toast>=0.9; sys_platform == "win32"
+tzlocal>=5.2
 pywinauto>=0.6.8; sys_platform == "win32"
 pywin32>=306; sys_platform == "win32"
 wmi>=1.5.1; sys_platform == "win32"

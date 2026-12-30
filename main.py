@@ -83,6 +83,7 @@ import time
 import json
 import sys
 import traceback
+import uuid
 from datetime import datetime
 from pathlib import Path
 
@@ -178,11 +179,13 @@ def _get_api_key() -> str:
 def _load_system_prompt() -> str:
     try:
         prompt = PROMPT_PATH.read_text(encoding="utf-8")
-    except Exception:
+    except Exception as exc:
+        print(f"[MAX] System prompt unavailable; using minimal safe fallback: {exc}")
         prompt = (
-            "You are MAX, Tony Stark's AI assistant. "
-            "Be concise, direct, and always use the provided tools to complete tasks. "
-            "Never simulate or guess results — always call the appropriate tool."
+            "You are MAX, a friendly and capable technical assistant. "
+            "Be honest about evidence and available tools. Follow explicit user intent. "
+            "When asked to type, insert only the requested text and do not press Enter, "
+            "submit, send, search, or execute unless separately requested."
         )
 
     # VJIT is a prompt-defined skill that uses the existing computer_control
@@ -226,6 +229,11 @@ TOOL_DECLARATIONS = [
             "type": "OBJECT",
             "properties": {},
         }
+    },
+    {
+        "name": "laya_status",
+        "description": "Reports LAYA's real runtime mode, neural/fallback decision counts, latency metrics, and which LAYA components are connected to live MAX execution.",
+        "parameters": {"type": "OBJECT", "properties": {}, "required": []},
     },
     {
         "name": "screen_process",
@@ -428,6 +436,7 @@ class MaxLive:
         from core.gateway import ExecutionGateway
         from core.computer.router import ComputerProviderRouter
         from core.contracts import RiskLevel
+        from core.reflex.triage import ReflexTriage
         from core.access_mode import full_access_enabled
         from core.kill_switch import WatchdogHotkeyListener
 
@@ -451,6 +460,10 @@ class MaxLive:
         self._current_speech_text: str = ""    # Live transcript of what MAX is currently speaking
         self._last_completed_speech: str = ""  # Last completed turn spoken by MAX
         self._pending_text_commands: list[str] = []
+        self._task_state_db = None
+        self._triage = ReflexTriage()
+        from core.type_only import TypeOnlyGuard
+        self._type_only_guard = TypeOnlyGuard()
         self._reconnect_event: asyncio.Event | None = None
         self._reconnect_keep = True   # False → next rebuild drops the resumption handle
 
@@ -578,6 +591,9 @@ class MaxLive:
 
     def _register_inline_gateway_handlers(self) -> None:
         self._live_gateway.register_handler(
+            "laya_status", self._laya_status_gateway_handler, RiskLevel.LOW,
+        )
+        self._live_gateway.register_handler(
             "recall_memory", self._recall_memory_gateway_handler, RiskLevel.LOW,
         )
         self._live_gateway.register_handler(
@@ -603,6 +619,19 @@ class MaxLive:
     @staticmethod
     def _recall_memory_gateway_handler(_name: str, args: dict) -> dict:
         return {"verified": True, "result": search_memory(args.get("query", ""), limit=8)}
+
+    def _laya_status_gateway_handler(self, _name: str, _args: dict) -> dict:
+        engine = self._triage.engine
+        return {
+            "verified": True,
+            "status": engine.status,
+            "metrics": engine.metrics(),
+            "live_components": {
+                "priority_triage": "connected to persistent tool-task priority records",
+                "deterministic_guardrails": "not wired into the active gateway",
+                "browser_orchestrator": "dormant; browser_control uses its existing Playwright/Firecrawl executor",
+            },
+        }
 
     @staticmethod
     def _system_status_gateway_handler(_name: str, _args: dict) -> dict:
@@ -880,6 +909,7 @@ class MaxLive:
             self.wake(reason="microphone turned on")
 
     def _on_text_command(self, text: str):
+        self._type_only_guard.observe_user_text(text)
         # A typed message is an explicit direct interaction: wake MAX immediately
         if self._wake_enabled and not self._awake:
             self.wake(reason="text message")
@@ -1093,9 +1123,40 @@ class MaxLive:
             cfg["proactivity"] = types.ProactivityConfig(proactive_audio=True)
         return types.LiveConnectConfig(**cfg)
 
+    def _task_state(self):
+        if self._task_state_db is None:
+            from core.max_infra.state_db import StateDB
+            path = Path.home() / ".MAX" / "max_state.db"
+            self._task_state_db = StateDB(path)
+            self._task_state_db.recover_interrupted_tasks()
+        return self._task_state_db
+
     async def _execute_tool(self, fc) -> "types.FunctionResponse":
         name = fc.name
         args = dict(fc.args or {})
+        allowed, args, type_only_reason = self._type_only_guard.authorize(name, args)
+        if not allowed:
+            return types.FunctionResponse(
+                id=fc.id, name=name,
+                response={"result": f"TYPE_ONLY blocked the extra action. {type_only_reason}"},
+            )
+        type_only_action = (
+            (name == "computer_control" and str(args.get("action", "")).lower() == "type")
+            or (name == "browser_control" and str(args.get("action", "")).lower() == "type")
+        )
+        if type_only_action:
+            self._type_only_guard.mark_typed()
+        task_id = str(fc.id or uuid.uuid4())
+        task_db = None
+        try:
+            task_db = self._task_state()
+            if task_db.get_task(task_id) is None:
+                action_label = str(args.get("action", "")).strip()
+                priority_band = int(self._triage.assign_priority(f"{name} {action_label}".strip()))
+                task_db.create_task(task_id, name, priority_band=priority_band, payload={"tool": name})
+            task_db.update_task_status(task_id, "RUNNING", {"tool": name})
+        except Exception as task_error:
+            print(f"[MAX] Task history unavailable: {task_error}")
 
         print(f"[MAX] 🔧 {name} (argument names: {', '.join(sorted(args))})")
         self.ui.set_state("THINKING")
@@ -1123,8 +1184,24 @@ class MaxLive:
             else:
                 result = f"Unknown tool: {name}"
 
+            if task_db is not None:
+                if result.startswith("SUCCESS:"):
+                    task_status = "COMPLETED"
+                elif result.startswith("[CONFIRMATION_PENDING]"):
+                    task_status = "WAITING_FOR_USER"
+                elif result.startswith(("FAILED:", "ERROR:")):
+                    task_status = "FAILED"
+                else:
+                    task_status = "VERIFYING"
+                task_db.update_task_status(task_id, task_status, {"tool": name, "result_prefix": result[:80]})
+
         except Exception as e:
             result = f"Tool '{name}' failed: {e}"
+            if task_db is not None:
+                try:
+                    task_db.update_task_status(task_id, "FAILED", {"tool": name, "error_type": type(e).__name__})
+                except Exception:
+                    pass
             traceback.print_exc()
             self.speak_error(name, e)
 
@@ -1308,6 +1385,7 @@ class MaxLive:
                                     out_buf = []
                                     self._current_speech_text = ""
                                 in_buf.append(txt)
+                                self._type_only_guard.observe_user_text(" ".join(in_buf))
                                 self._last_user_speech = time.monotonic()
 
                         if sc.turn_complete:
@@ -1733,6 +1811,12 @@ class MaxLive:
         db_path = Path.home() / ".MAX" / "reminders.db"
         db_path.parent.mkdir(parents=True, exist_ok=True)
         worker = ReminderWorker(db_path)
+        await asyncio.to_thread(worker.recover_inflight)
+        from workers.reminder_service import ensure_pending_wakeups, refresh_wakeup
+        wake_results = await asyncio.to_thread(ensure_pending_wakeups, worker)
+        for reminder_id, registered, detail in wake_results:
+            if not registered:
+                print(f"[Reminder] ⚠️ OS wake-up unavailable for {reminder_id}: {detail}")
 
         while True:
             await asyncio.sleep(1.0)
@@ -1740,7 +1824,7 @@ class MaxLive:
                 continue
 
             try:
-                due_reminders = await asyncio.to_thread(worker.get_due_reminders)
+                due_reminders = await asyncio.to_thread(worker.claim_due)
                 if not due_reminders:
                     continue
 
@@ -1752,9 +1836,7 @@ class MaxLive:
                 lang_e = memory.get("identity", {}).get("language", {})
                 lang   = (lang_e.get("value", "") if isinstance(lang_e, dict) else str(lang_e)).strip() or "English"
 
-                for rem in due_reminders:
-                    # Mark completed immediately in DB so it never repeats
-                    await asyncio.to_thread(worker.complete, rem.id)
+                for index, rem in enumerate(due_reminders):
                     msg = rem.text
 
                     # Visual HUD update
@@ -1792,10 +1874,22 @@ class MaxLive:
                             f"Say this reminder clearly and politely to the user in {lang} (e.g. 'Sir, you asked me to remind you: {msg}')."
                         )
 
-                    await self.session.send_client_content(
-                        turns={"role": "user", "parts": [{"text": prompt}]},
-                        turn_complete=True,
-                    )
+                    try:
+                        await self.session.send_client_content(
+                            turns={"role": "user", "parts": [{"text": prompt}]},
+                            turn_complete=True,
+                        )
+                        await asyncio.to_thread(worker.mark_delivered, rem.id)
+                        await asyncio.to_thread(refresh_wakeup, rem.id, worker)
+                    except Exception as delivery_error:
+                        await asyncio.to_thread(worker.delivery_failed, rem.id, str(delivery_error))
+                        for unprocessed in due_reminders[index + 1:]:
+                            await asyncio.to_thread(
+                                worker.delivery_failed, unprocessed.id,
+                                "Delivery batch stopped after a prior notification failed",
+                            )
+                        print(f"[Reminder] ⚠️ Could not deliver reminder {rem.id}: {delivery_error}")
+                        break
                     await asyncio.sleep(2.0)
             except Exception as e:
                 print(f"[Reminder] ⚠️ Background check error: {e}")
@@ -1964,6 +2058,7 @@ class MaxLive:
                     # Send any text commands queued before connection was ready
                     while self._pending_text_commands:
                         q_text = self._pending_text_commands.pop(0)
+                        self._type_only_guard.observe_user_text(q_text)
                         print(f"[MAX] 📤 Sending queued text command: {q_text}")
                         tg.create_task(
                             self.session.send_client_content(
