@@ -1,279 +1,486 @@
-<!--
-  ██████╗██╗   ██╗██████╗ ███████╗██████╗ ██████╗ ██╗      █████╗  ██████╗██╗  ██╗
- ██╔════╝╚██╗ ██╔╝██╔══██╗██╔════╝██╔══██╗██╔══██╗██║     ██╔══██╗██╔════╝██║ ██╔╝
- ██║      ╚████╔╝ ██████╔╝█████╗  ██████╔╝██████╔╝██║     ███████║██║     █████╔╝
- ██║       ╚██╔╝  ██╔══██╗██╔══╝  ██╔══██╗██╔══██╗██║     ██╔══██║██║     ██╔═██╗
- ╚██████╗   ██║   ██████╔╝███████╗██║  ██║██████╔╝███████╗██║  ██║╚██████╗██║  ██╗
-  ╚═════╝   ╚═╝   ╚═════╝ ╚══════╝╚═╝  ╚═╝╚═════╝ ╚══════╝╚═╝  ╚═╝ ╚═════╝╚═╝  ╚═╝
--->
+# CyberBlack MAX
 
 <div align="center">
+  <img src="docs/assets/screenshots/max-desktop-ui-2026-10-10.jpg" alt="MAX desktop interface preview" width="900" />
+  <p><strong>A voice-enabled desktop AI assistant with browser, computer-control and developer workflows.</strong></p>
+  <p>
+    <a href="https://www.python.org/downloads/"><img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.11+" /></a>
+    <a href="https://ai.google.dev/gemini-api/docs/live"><img src="https://img.shields.io/badge/Model-Gemini%20Live-4285F4?style=flat-square&logo=google&logoColor=white" alt="Gemini Live" /></a>
+    <a href="https://riverbankcomputing.com/software/pyqt/"><img src="https://img.shields.io/badge/Desktop-PyQt6-41CD52?style=flat-square&logo=qt&logoColor=white" alt="PyQt6" /></a>
+    <a href="docs/platform-support.md"><img src="https://img.shields.io/badge/Platform-readiness%20under%20validation-lightgrey?style=flat-square" alt="Platform readiness under validation" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-CC%20BY--NC%204.0-blue?style=flat-square" alt="CC BY-NC 4.0" /></a>
+  </p>
+  <p><a href="#features">Features</a> · <a href="#architecture">Architecture</a> · <a href="#installation">Installation</a> · <a href="#integrations-and-verified-status">Integration status</a> · <a href="#screenshots">Screenshots</a></p>
+</div>
 
-```text
- ██████╗██╗   ██╗██████╗ ███████╗██████╗ ██████╗ ██╗      █████╗  ██████╗██╗  ██╗
-██╔════╝╚██╗ ██╔╝██╔══██╗██╔════╝██╔══██╗██╔══██╗██║     ██╔══██╗██╔════╝██║ ██╔╝
-██║      ╚████╔╝ ██████╔╝█████╗  ██████╔╝██████╔╝██║     ███████║██║     █████╔╝
-██║       ╚██╔╝  ██╔══██╗██╔══╝  ██╔══██╗██╔══██╗██║     ██╔══██║██║     ██╔═██╗
-╚██████╗   ██║   ██████╔╝███████╗██║  ██║██████╔╝███████╗██║  ██║╚██████╗██║  ██╗
- ╚═════╝   ╚═╝   ╚═════╝ ╚══════╝╚═╝  ╚═╝╚═════╝ ╚══════╝╚═╝  ╚═╝ ╚═════╝╚═╝  ╚═╝
+> **MAX is built to turn natural-language instructions into useful desktop and development workflows.** It combines a PyQt desktop interface, a Gemini Live session, a tool execution gateway, discovered actions, browser automation and an optional direct integration with Freefall.
+
+**Repository:** [ANONYMOUSworld112/MAX-AGENT](https://github.com/ANONYMOUSworld112/MAX-AGENT)  
+**Organization:** CyberBlack  
+**Documentation snapshot:** 30 December 2026
+
+---
+
+## Table of contents
+
+- [Project overview](#project-overview)
+- [Features](#features)
+- [Screenshots](#screenshots)
+- [Architecture](#architecture)
+- [Integrations and verified status](#integrations-and-verified-status)
+- [Safety and execution model](#safety-and-execution-model)
+- [Installation](#installation)
+- [Configuration](#configuration)
+- [Run MAX](#run-max)
+- [Tests and development](#tests-and-development)
+- [Repository structure](#repository-structure)
+- [Known limitations](#known-limitations)
+- [Documentation](#documentation)
+- [License and third-party software](#license-and-third-party-software)
+
+---
+
+## Project overview
+
+CyberBlack MAX is a Python desktop assistant designed for voice-first and text-driven interaction with a local computer. The main application uses Google's Gemini Live API for its live model session, while the desktop interface and local action handlers run on the user's machine.
+
+MAX is organized around explicit tool declarations and a shared execution gateway. A model response is not itself a computer action: the runtime resolves a declared tool, applies the relevant policy, invokes its handler, and reports the evidence available from that handler. Unknown tool names fail closed.
+
+This repository is an actively developed software project, not a claim of completed, production-certified autonomous computer control. The presence of a module, tool declaration or adapter is not proof that its external service or real desktop workflow is available. The integration status below separates code wiring, mock-based tests and live-provider verification.
+
+### Current direction
+
+- Keep the active runtime focused on real tools rather than a large catalogue of placeholder agents.
+- Preserve the existing PyQt application, action and plugin loader contracts, memory, reminders and browser pathways.
+- Route supported side effects through an execution gateway with policy, cancellation, audit and verification.
+- Prefer evidence-based completion: when a postcondition cannot be established, MAX should not claim that the task is verified.
+- Keep experimental and optional integrations identifiable as such.
+
+The former 33-agent runtime and its fallback dispatch were removed during the Version 3 cleanup. MAX's current architecture is tool- and gateway-oriented; it is not a 33-agent swarm.
+
+---
+
+## Features
+
+### Desktop and voice interface
+
+- PyQt6 desktop application with a chat-oriented interface.
+- Gemini Live integration path for voice and conversational interaction.
+- Text interaction through the desktop application and a separate CLI entry point.
+- Optional local FastAPI dashboard.
+
+### Tool execution
+
+- Built-in inline tools and discovered action modules.
+- Existing plugin discovery and handler contracts.
+- Execution gateway for registered inline, action, plugin and Freefall operations.
+- Explicit computer-provider routing with per-resource serialization.
+- Cancellation propagation, stale-result suppression and a stop pathway.
+- Audit metadata that redacts tool argument values.
+
+### Browser and computer workflows
+
+- Playwright browser automation remains part of the MAX action layer.
+- Browser provider selection is explicit; the computer router does not silently fall back to a different provider.
+- Legacy native desktop actions remain available where their dependencies and platform support permit.
+- Freefall can be connected through its local owner-control endpoint when its separate application/runtime is installed and running.
+
+### Memory and reminders
+
+- File-backed conversational memory with retrieval and persistence handlers.
+- Persistent SQLite reminder records, recurrence and reminder lifecycle operations.
+- OS wake-up registration is implemented for supported platforms, but actual scheduler delivery still requires platform-specific testing.
+
+### Developer and learning workflows
+
+MAX's prompt and tool architecture are intended to support coding assistance, debugging, software research and step-by-step teaching. The exact computer actions MAX can execute depend on the tools that are registered and configured in the running application. Do not assume that every package under <code>core/</code>, <code>skills/</code> or <code>workers/</code> is active in every runtime path.
+
+---
+
+## Screenshots
+
+The images below are **archived interface captures from 10 October 2026**. They document an earlier desktop UI state and are included as visual references; they should not be interpreted as screenshots of a fresh build from 30 December 2026.
+
+<div align="center">
+  <img src="docs/assets/screenshots/max-desktop-ui-2026-10-10.jpg" alt="Archived MAX desktop interface showing the conversation workspace and activity area" width="900" />
+  <p><em>MAX desktop workspace — archived capture, 10 October 2026.</em></p>
+</div>
+
+<div align="center">
+  <img src="docs/assets/screenshots/max-activity-panel-2026-10-10.jpg" alt="Cropped detail of the MAX activity panel from the same archived capture" width="260" />
+  <p><em>Activity panel detail from the same capture.</em></p>
+</div>
+
+---
+
+## Architecture
+
+### Runtime flow
+
+```mermaid
+flowchart TD
+    U[Voice or text input] --> M[main.py / live session]
+    M --> G[Gemini Live model session]
+    G --> T[Declared tool call]
+    T --> R[Runtime resolver and TYPE_ONLY guard]
+    R --> X[ExecutionGateway]
+    X --> I[Inline tools]
+    X --> A[Discovered actions and plugins]
+    X --> F[Freefall gateway adapter]
+    A --> C[Computer provider router]
+    F --> V[Verification and result handling]
+    I --> V
+    C --> V
+    V --> O[Tool result and response]
+    O --> G
 ```
 
-**Voice-enabled desktop assistant with tool integrations**
+### Main runtime components
 
-[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
-[![Gemini Live](https://img.shields.io/badge/Gemini-Live%20API-4285F4?style=flat-square&logo=google&logoColor=white)](https://ai.google.dev/)
-[![PyQt](https://img.shields.io/badge/UI-PyQt-41CD52?style=flat-square&logo=qt&logoColor=white)](https://riverbankcomputing.com/software/pyqt/)
-[![Platform](https://img.shields.io/badge/platform-coverage%20unverified-lightgrey?style=flat-square)](docs/platform-support.md)
-[![License](https://img.shields.io/badge/license-CC--BY--NC%204.0-blue?style=flat-square)](LICENSE)
+| Component | Responsibility |
+|---|---|
+| <code>main.py</code> | Desktop/live-session coordinator, system prompt loading and tool resolution |
+| <code>ui.py</code> and <code>ui/</code> | PyQt6 desktop interface and UI components |
+| <code>core/prompt.txt</code> | Active system prompt loaded by the main runtime |
+| <code>core/live_gateway.py</code> | Adapter layer for existing action/plugin handler contracts |
+| <code>core/gateway/</code> and <code>core/policy.py</code> | Execution lifecycle, policy decisions, confirmation, cancellation and audit |
+| <code>core/computer/router.py</code> | Explicit provider binding and serialized computer-resource access |
+| <code>core/freefall_runtime.py</code> | Direct Freefall local owner-control client and gateway adapter |
+| <code>actions/</code> | Discoverable action implementations |
+| <code>workers/</code> | Background and persistent worker services |
+| <code>memory/</code> | Memory loading, retrieval and persistence |
+| <code>dashboard/</code> | Optional local FastAPI dashboard |
+| <code>tests/</code> | Focused regression and integration-adapter tests |
 
-</div>
+### Tool execution lifecycle
+
+1. The user submits a voice or text instruction.
+2. The active model may request one of the tools declared to it.
+3. MAX resolves the tool name against registered inline tools, discovered actions/plugins or the Freefall capability set.
+4. The TYPE_ONLY guard applies when the request is classified as a type-only operation.
+5. The execution gateway evaluates the action and applies its policy and confirmation requirements.
+6. The selected handler/provider executes the operation.
+7. MAX evaluates returned evidence. A handler returning without an exception is not automatically proof that a requested postcondition was achieved.
+8. MAX reports the result using the available verification status.
+
+The computer router uses explicit bindings and named resource locks. An unavailable provider does not trigger an implicit switch to another computer backend.
 
 ---
 
-## Meet MAX — Your Desktop Assistant
+## Integrations and verified status
 
-> **MAX** *(Multi-Agent eXecution)* is the intelligent runtime that powers CyberBlack's autonomous desktop experience. Built on Google's **Gemini Live API**, MAX listens, understands, and acts — turning natural voice and text commands into real computer actions without writing a single line of code.
+The following reflects the repository audit and the environment inspected on **30 December 2026**. “Registered” or “mock-tested” is deliberately distinguished from “live-tested.”
 
-MAX combines a PyQt desktop interface, a Gemini Live voice session, discovered actions and plugins, direct Freefall desktop control, and an optional local dashboard. The voice model uses Google's hosted API; the desktop interface and most local tools run on the user's machine.
+### LAYA
 
-MAX routes declared tool calls through its live resolver and execution gateway. Complete desktop, calendar, email, and cross-platform acceptance has not been demonstrated in this checkout.
+| Check | Current status |
+|---|---|
+| LAYA code | Present under <code>core/reflex/</code> |
+| Package dependency | Not declared as a MAX project dependency |
+| Default mode | Deterministic fallback; neural mode is opt-in with <code>LAYA_ONLINE=1</code> |
+| Active use | Reflex priority triage is connected to task records; default decisions use deterministic rules |
+| Real model inference | Not verified with actual model weights/resources |
+| Browser orchestrator and guardrails | Present as modules but not wired into the active browser/gateway path |
+| Live acceptance | Not completed |
 
-<div align="center">
+The local audit environment reported a user-site LAYA distribution, but that does not establish that a clean MAX installation includes a compatible package or model. Do not describe LAYA as a verified neural decision engine by default. Runtime counters and status are available through the LAYA status pathway; see [Runtime Capability Audit](docs/audit/RUNTIME_CAPABILITY_MATRIX.md).
 
-| ⚡ Voice Interface | 🤖 Tool Integrations | 🔒 Gateway Controls | 🖥️ Desktop App |
-|:---:|:---:|:---:|:---:|
-| Gemini Live API path | Registered tools | Partial gateway controls | Platform coverage unverified |
+### Freefall
 
-</div>
+MAX includes a direct adapter for Freefall's local owner-control service. It does not use an MCP server in this integration.
+
+Nine capabilities are declared:
+
+- <code>freefall_observe</code>
+- <code>freefall_run_task</code>
+- <code>freefall_task_status</code>
+- <code>freefall_tasks</code>
+- <code>freefall_act</code>
+- <code>freefall_point</code>
+- <code>freefall_decide</code>
+- <code>freefall_stop</code>
+- <code>freefall_set_mode</code>
+
+**Verified boundary from the audit:**
+
+| Check | Current status |
+|---|---|
+| MAX adapter and gateway routing | Implemented |
+| Capability declarations and dispatch | Mock-tested against fake local endpoints |
+| Live Freefall discovery on the audited machine | Not available; no local endpoint/runtime was present |
+| Live authentication | Not verified |
+| Live screen observation or desktop action | Not verified |
+| Real postcondition verification | Not verified |
+
+Freefall must be separately installed and running to provide its local owner-control endpoint. The adapter fails closed when endpoint or authentication data is unavailable. MAX currently exposes only its supported <code>dry-run</code> and <code>guide</code> modes; it does not bypass Freefall's own safety or consent checks. Screenshot JPEG bytes are not forwarded to Gemini because the current response does not provide the privacy/freshness evidence MAX requires.
+
+The latest upstream Freefall release checked for this README is [v0.4.0](https://github.com/walidboulanouar/freefall/releases/tag/v0.4.0), published 29 December 2026. Upstream describes Windows and Linux builds as previews. This upstream release status does not establish MAX's live compatibility.
+
+See [Direct Freefall Integration](docs/architecture/FREEFALL_INTEGRATION.md).
+
+### TYPE_ONLY behaviour
+
+When MAX recognizes a type-only request, its deterministic guard is intended to insert the requested text and stop rather than submit, send, search or execute it. The current implementation separates literal text insertion from Enter/Tab key events; terminal multiline TYPE_ONLY input is rejected because pasted lines could execute.
+
+Local tests cover the guard and mocked provider behaviour. **A real desktop/browser session was not used for the audit**, so actual OS focus and text-rendering behaviour still need live acceptance testing.
+
+### Reminders
+
+Reminders are stored in <code>~/.MAX/reminders.db</code> using SQLite. The reminder worker manages reminder state, recurrence and recovery from interrupted delivery. User-scoped OS wake-up tasks are registered for Windows, macOS and Linux.
+
+The record and service logic have automated test coverage. Actual OS scheduler registration, notification delivery and live voice delivery have not been verified on every platform. See [Reminder Storage and Delivery](docs/architecture/REMINDERS.md).
 
 ---
 
-## Quick Start
+## Safety and execution model
 
-### Prerequisites
+MAX uses deterministic policy and gateway controls. The current execution documentation describes the following operating model:
 
-- Python **3.11** or newer
-- A working **microphone and audio output** for the live voice interface
-- **Windows** is the primary desktop target. Setup code includes platform-specific handling for Windows, macOS, and Linux; individual desktop capabilities vary by platform.
+| Risk category | Behaviour |
+|---|---|
+| Low | Normally auto-executed |
+| Routine medium | Auto-executed in the default full-access mode; routine confirmations can be restored |
+| High | Requires HUD confirmation |
+| Critical | Requires stronger confirmation for trusted callers; rejected for semi-trusted/untrusted callers |
+| Prohibited | Rejected |
 
-### 1 · Clone and set up
+Set <code>MAX_FULL_ACCESS=0</code> before launching MAX to restore routine confirmations. This setting does not bypass high/critical policy, prohibited actions, operating-system permissions or Freefall's own safeguards.
 
-```powershell
+Additional protections include:
+
+- Unknown tool names fail closed.
+- Gateway audit events redact argument values.
+- Missing postcondition evidence is reported as <code>UNKNOWN</code>, not success.
+- Cancellation tokens are checked around registered handler execution.
+- The Stop pathway propagates cancellation to active handlers and Freefall where supported.
+- Computer operations sharing a resource are serialized by the provider router.
+
+**Important:** These controls are not proof that every side-effect pathway has completed a security review. Before using MAX with credentials, payments, personal records or sensitive website forms, review the exact tool path and confirmation behaviour. Never put secrets in source files, screenshots, issues or commits.
+
+---
+
+## Installation
+
+### Requirements
+
+- Python **3.11 or newer**.
+- A supported desktop OS and its native permissions/dependencies for the actions you intend to use.
+- A Gemini API key for the live Gemini session.
+- Microphone and audio output for voice interaction.
+- Playwright browser binaries for browser actions that use Playwright.
+
+MAX's full platform readiness has not been established. Windows is the environment used for the latest source/test audit; Linux and macOS require their own acceptance testing. Refer to [Platform Support](docs/platform-support.md).
+
+### 1. Clone the repository
+
+```bash
 git clone https://github.com/ANONYMOUSworld112/MAX-AGENT.git
 cd MAX-AGENT
 ```
 
-### 2 · Setup MAX
-```
-python setup.py
-```
+### 2. Create and activate a virtual environment
 
-### 3 · Launch MAX
+**Windows PowerShell**
 
 ```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+```
+
+**Linux / macOS**
+
+```bash
+python3.11 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+```
+
+### 3. Install dependencies
+
+```bash
+python -m pip install -r requirements.txt
+python -m playwright install chromium firefox
+```
+
+Some native desktop actions require additional OS packages, permissions or runtime applications. Installing Python packages alone does not enable every platform-specific capability.
+
+### 4. Prepare the API configuration
+
+Copy the safe example configuration if the setup flow has not already created it:
+
+**Windows PowerShell**
+
+```powershell
+Copy-Item config/api_keys.example.json config/api_keys.json
+```
+
+**Linux / macOS**
+
+```bash
+cp config/api_keys.example.json config/api_keys.json
+```
+
+Add your Gemini API key using the key name expected by the example file. The live application reads <code>config/api_keys.json</code>. This file is intended for local credentials and must remain untracked.
+
+---
+
+## Configuration
+
+| Setting or file | Purpose |
+|---|---|
+| <code>config/api_keys.json</code> | Local API key configuration; do not commit |
+| <code>config/api_keys.example.json</code> | Safe configuration template |
+| <code>core/prompt.txt</code> | Active MAX system prompt |
+| <code>MAX_FULL_ACCESS</code> | Set to <code>0</code> to restore routine confirmations |
+| <code>LAYA_ONLINE</code> | Set to <code>1</code> only when the compatible LAYA package and resources have been installed and validated |
+| <code>FREEFALL_PORT</code> | Optional Freefall local-control port override; default is <code>8765</code> |
+| <code>FREEFALL_CTL_TIMEOUT</code> | Optional Freefall local-control timeout override |
+
+Do not copy real API keys, Freefall control tokens or other credentials into documentation or version control.
+
+### Optional Freefall setup
+
+Freefall is a separate upstream application/runtime. Install it using the [official Freefall releases](https://github.com/walidboulanouar/freefall), start its application/brain, and confirm its owner-only local endpoint is available before trying MAX's Freefall tools. Keep Freefall's native authentication, consent and safety controls enabled.
+
+MAX does not bundle Freefall or install it as part of the default MAX dependency set.
+
+---
+
+## Run MAX
+
+### Desktop / voice application
+
+```bash
 python main.py
 ```
 
-On first launch, the desktop UI prompts for your **Gemini API key** and OS selection. The key is written to `config/api_keys.json` (Git-ignored). **Never commit or share that file.**
+### CLI
 
----
-
-## Table of Contents
-
-1. [Meet MAX](#meet-max--your-desktop-assistant)
-2. [Quick Start](#quick-start)
-3. [Executive Overview](#executive-overview)
-4. [Complete System Architecture](#complete-system-architecture)
-   - [Live Application Flow](#live-application-flow)
-   - [Tool Resolution](#tool-resolution)
-   - [Core Runtime Modules](#core-runtime-modules)
-   - [Perception and Verification](#perception-and-verification)
-   - [User Interface and Dashboard](#user-interface-and-dashboard)
-5. [VJIT · CodeArena](#vjit--codearena)
-6. [Safety and Configuration](#safety-and-configuration)
-7. [Dependencies and Validation](#dependencies-and-validation)
-8. [Repository Map](#repository-map)
-
----
-
-## Executive Overview
-
-CyberBlack MAX is a Python desktop assistant for voice interaction and computer-based tasks. The current project combines a PyQt interface, a Gemini Live session, dynamically discovered actions and plugins, direct Freefall desktop control, and an optional local dashboard. The repository also contains modular systems for memory, perception, verification, and tool execution; not every module is used by every entry point.
-
-The primary entry point is `main.py`. It creates the desktop UI, starts a Gemini Live session, registers built-in tools, and routes declared tools to gateway-backed inline handlers, discovered actions, plugins, or Freefall's local owner-control endpoint. Unknown tool names fail closed. The application can also start the local dashboard when its dependencies are available.
-
-`ui.py` contains the PyQt interface and can be launched directly. Other top-level and package modules provide additional components for command handling, scheduling, safety, browser control, memory, and development workflows. Their presence in the repository does not imply that each component is active in the live voice path.
-
-**Version 3 cleanup (2026-12-23):** Removed the 33-agent runtime, its tool declarations, direct dispatch, fallback routing, and dashboard endpoint. Unknown tool names now fail closed. Built-in inline tools, discovered action/plugin handlers, and direct Freefall control calls use MAX's execution gateway. There is no MCP layer. Freefall's Windows client is a separate upstream preview runtime and is not bundled here. No platform has passed MAX's full desktop acceptance suite. See the [Freefall integration](docs/architecture/FREEFALL_INTEGRATION.md), [execution pipeline](docs/architecture/EXECUTION_PIPELINE.md), and [platform evidence](docs/platform-support.md).
-
-**Execution permissions:** Routine low- and medium-risk actions run without repeated confirmation by default. Set `MAX_FULL_ACCESS=0` before launch to restore routine confirmations. High-risk and critical actions remain gated, explicitly prohibited actions remain blocked, and Freefall still applies its own runtime safety rules.
-
-Reminder persistence and its current delivery boundary are documented in [docs/architecture/REMINDERS.md](docs/architecture/REMINDERS.md). Reminders survive MAX restarts; the live MAX session must currently be running at delivery time.
-
----
-
-## Complete System Architecture
-
-### Live Application Flow
-
-```mermaid
-flowchart TD
-    User[Voice or UI input] --> UI[PyQt interface in ui.py]
-    UI --> Main[Live session coordinator in main.py]
-    Main --> Gemini[Gemini Live session]
-    Gemini --> Calls[Function/tool calls]
-    Calls --> Gateway[Execution gateway]
-    Gateway --> Inline[Built-in inline tools]
-    Gateway --> Actions[Discovered actions and plugins]
-    Gateway --> F[Direct Freefall control client]
-    Main --> Dashboard[Optional local FastAPI dashboard]
+```bash
+python friday_cli.py
 ```
 
-`main.py` builds tool declarations from inline tools, `actions/*.py` modules, plugins, and direct Freefall capabilities. Freefall uses its owner-only local control API; MAX does not start or use an MCP server. The action loader expects modules to provide a `TOOL` declaration. The plugin loader scans the `plugins/` directory. The current working tree has no plugin package files, so plugin discovery has no bundled plugin implementation to load by default.
+### Optional dashboard
 
-### Tool Resolution
-
-`main.py` resolves calls only against declared inline tools, discovered actions/plugins, and the built-in Freefall tool set. Unknown names return an error; they do not trigger secondary agent dispatch or arbitrary fallback routing.
-
-### Core Runtime Modules
-
-The `core/` package contains several related subsystems:
-
-| Module / Package | Purpose |
-|---|---|
-| `action_loader.py` | Discovers and dispatches action modules that expose `TOOL` metadata |
-| `plugin_loader.py` | Discovers plugin modules and provides their tool declarations |
-| `contracts.py`, `events.py`, `hooks.py` | Shared request, result, event, and hook types |
-| `reflex/` | Triage, LAYA reasoning, and guardrail classes |
-| `max_infra/` | Task lifecycle, queue, state database, locks, snapshots, vault, circuit breaker, watchdog, and data-boundary modules |
-| `memory/` | Context heap and token-budget utilities |
-| `perception/` | Screen capture, accessibility, browser DOM, text detection, UI detection |
-| `verification/` | File, process, window, UI element, text, URL, and state-change checks |
-| `providers/`, `llm/`, `llm_client.py` | Model provider and client code |
-| `coding/`, `adapters/`, `scheduler.py`, `tool_registry.py` | Development, platform, scheduling, and modular-tool components |
-
-These modules have their own APIs. The live `main.py` flow directly uses selected components, including the reflex router and task queue; it does not route every action through every core module.
-
-### Perception and Verification
-
-`core/perception/` contains screen capture, accessibility, browser DOM, text detection, UI detection, and state-building modules. `core/verification/` contains checks for files, processes, windows, UI elements, text, URLs, and state changes. These are repository components; this README does not claim that every action is verified at every level.
-
-### User Interface and Dashboard
-
-- `ui.py` contains the PyQt desktop interface; `ui/components/` contains task-list and task-progress widgets.
-- `dashboard/server.py` defines an optional FastAPI server with HTTP and WebSocket routes. `main.py` attempts to start it and disables it if startup fails.
-- The dashboard defaults to loopback host `127.0.0.1` on port `8000`. Its pages are `dashboard/static/login.html` and `dashboard/static/app.html`.
-- Dashboard requirements include FastAPI, Uvicorn, and cryptography. Upload support depends on `python-multipart`.
-
-> **⚠️ Warning:** Review the server configuration before changing the default host or exposing the dashboard to a network. This README does not claim that the dashboard uses TLS.
+The main runtime can start the local dashboard when its dependencies and configuration permit. The documented default is loopback at <code>127.0.0.1:8000</code>. Do not expose it to a network without reviewing authentication, transport security and deployment configuration.
 
 ---
 
-## VJIT · CodeArena
+## Tests and development
 
-VJIT is CyberBlack's **live code-typing integration** — a dedicated arena where MAX can write and physically type code directly into any active editor or IDE window on your desktop, character by character, as if a developer were sitting at the keyboard.
+Run the repository test suite from the project root:
 
-### What VJIT Does
-
-When you describe a coding problem, MAX will:
-
-1. **Understand** the problem, constraints, and input/output format from the conversation or whatever is visible on screen.
-2. **Generate** a complete solution — initially focused on Java, with the correct class structure and entry point for the target environment.
-3. **Locate** the active editor window and confirm the caret is at the correct insertion point before touching anything.
-4. **Type** the solution using `computer_control → action: type`, sending real keyboard events into the focused editor — preserving all existing content.
-5. **Report** when typing is complete without claiming the code was compiled or tested unless you explicitly asked for that.
-
-> **MAX never clears your editor, changes windows, saves files, runs code, or touches the clipboard unless you ask it to.**
-
-### Skill Definition
-
-The behaviour is declared in [`skills/vjit/SKILL.md`](skills/vjit/SKILL.md) and its keyboard rules in [`skills/vjit/KEYSTROKES.md`](skills/vjit/KEYSTROKES.md). Configuration lives in [`vjit/config.example.yaml`](vjit/config.example.yaml) — the integration is **disabled by default** and does not connect to any external service until explicitly configured.
-
-### Activating VJIT
-
-```text
-# In conversation with MAX:
-"Solve this Java problem and type the solution into my editor."
-"Write a binary search in Java and type it for me."
-"I need a solution for this LeetCode problem — type it into VSCode."
+```bash
+python -m pytest -q
 ```
 
-Ensure your editor is **focused** and the **caret is placed** at the insertion point before asking MAX to type.
+Run a syntax compilation check:
+
+```bash
+python -m compileall -q main.py core actions dashboard ui.py tests
+```
+
+The current test tree includes focused tests for:
+
+- Gateway safety and live gateway routing.
+- TYPE_ONLY behaviour for browser, computer-control and tool-dispatch paths.
+- Computer provider selection.
+- Freefall adapter transport and dispatch using fake local endpoints.
+- LAYA engine parsing and fallback behaviour.
+- Reminder actions, persistence and worker lifecycle.
+- Cancellation and task state recovery.
+- Action verification.
+
+Tests that use mocked providers validate the MAX adapter logic; they do not prove that a live Gemini session, browser, physical desktop, Freefall service or OS scheduler works. The GitHub Actions workflow currently validates source/wheel package builds; do not assume it runs the full local test suite.
+
+For a deeper account of what was inspected, read the [Runtime Capability Audit](docs/audit/RUNTIME_CAPABILITY_MATRIX.md) and [Final Implementation Report](docs/audit/FINAL_REPORT.md).
 
 ---
 
-## Safety and Configuration
-
-### Safety-Related Components
-
-The repository includes safety-related code in:
-
-| File / Package | Behaviour |
-|---|---|
-| `core/reflex/guardrails.py` | Guardrail enforcement |
-| `core/policy.py` | Policy definitions |
-| `core/confirm.py` | Confirmation prompts |
-| `core/max_infra/kill_switch.py` | Emergency halt |
-| `core/max_infra/snapshot.py` | State snapshots |
-| `core/max_infra/data_boundary.py` | Data-boundary enforcement |
-
-These implement separate guardrail, confirmation, snapshot, credential, and input-control behaviours. Their presence should not be read as a guarantee that every operation passes through a single enforcement path.
-
-### Configuration and Credentials
-
-| File | Purpose |
-|---|---|
-| `config/config.yaml` | Structured application defaults |
-| `config/api_keys.example.json` | Safe example — commit this, not the real one |
-| `config/api_keys.json` | Live keys written by setup UI — **Git-ignored** |
-| `vjit/config.example.yaml` | Disabled by default; no VJIT service integration |
-
-`core.config_loader` supports `.env`, environment values, and legacy JSON. `memory/config_manager.py` includes OS credential-store support, but the live `main.py` key-loading path is a separate direct JSON read.
-
-> **🔴 Caution:** Keep API keys, tokens, user memory, and private institutional data out of Git. Do not paste secrets into issues or documentation.
-
----
-
-## Dependencies and Validation
-
-`requirements.txt` lists the runtime packages, including PyQt and audio dependencies, `google-genai`, browser automation, desktop-control and image libraries, FastAPI/Uvicorn, and platform-specific Windows packages. `pyproject.toml` configures setuptools as the build backend and requires Python **3.11** or newer.
-
-The GitHub Actions workflow in this checkout builds source and wheel distributions. The current tree includes focused gateway and direct Freefall control tests; see [TEST_STRATEGY.md](docs/testing/TEST_STRATEGY.md) and the [latest audit](docs/audit/FINAL_REPORT.md) for check results. Evaluation artifacts under `docs/evidence/` are stored records, not proof of results for the current working tree.
-
-> **ℹ️ Note:** Application startup, real browser tasks, and full desktop acceptance remain unverified.
-
----
-
-## Repository Map
+## Repository structure
 
 ```text
 MAX-AGENT/
-├── main.py                 # Live voice application coordinator and entry point
-├── ui.py                   # PyQt desktop interface
-├── setup.py                # Environment setup and setuptools packaging
-├── pyproject.toml          # Build-system and package metadata
-├── requirements.txt        # Runtime dependency list
-├── actions/                # Built-in action handlers
-├── config/                 # Shared defaults and safe configuration examples
-├── core/                   # Shared runtime and infrastructure modules
-├── dashboard/              # Optional local FastAPI dashboard
-├── docs/evidence/          # Stored evaluation artifacts
-├── core/freefall_runtime.py # Direct Freefall owner-control client and gateway adapter
-├── memory/                 # File-backed memory and configuration helpers
-├── scripts/                # Setup, demo, hardware, and report scripts
-├── skills/                 # Declarative skills, including VJIT Java typing
-├── tools/                  # Manifest-and-handler tool packages
-├── ui/components/          # Reusable UI widgets
-├── vjit/                   # VJIT-specific documentation and config template
-└── workers/                # Calendar, reminder, and media workers
+├── main.py
+├── friday_cli.py
+├── ui.py
+├── ui/
+├── actions/
+├── core/
+│   ├── computer/
+│   ├── gateway/
+│   ├── reflex/
+│   ├── verification/
+│   ├── live_gateway.py
+│   ├── freefall_runtime.py
+│   └── prompt.txt
+├── dashboard/
+├── memory/
+├── workers/
+├── skills/
+├── tools/
+├── vjit/
+├── config/
+├── tests/
+├── docs/
+│   ├── architecture/
+│   ├── audit/
+│   ├── evidence/
+│   ├── migration/
+│   ├── performance/
+│   ├── security/
+│   └── testing/
+├── requirements.txt
+├── setup.py
+└── pyproject.toml
 ```
 
-See the component guides in the relevant directories for more detail.
+---
+
+## Known limitations
+
+The following are explicit project boundaries in the latest audit:
+
+1. **Not production-certified:** full install, upgrade, rollback, audio, browser, UI and native desktop acceptance still needs to be completed per platform.
+2. **Gemini Live not live-tested in the audit:** the prompt-loading and tool wiring were inspected, but no real Gemini Live session was started.
+3. **Freefall is not live-verified:** the MAX adapter is tested with fake endpoints, but the Freefall service was not available on the audited machine.
+4. **LAYA neural inference is unverified:** deterministic fallback is active by default; real model resources and inference were not validated.
+5. **Screenshot-to-model delivery is withheld:** Freefall JPEG observations are not passed into Gemini until freshness and privacy metadata can be verified.
+6. **Platform readiness varies:** Windows was the audit environment; macOS/Linux MAX desktop acceptance remains incomplete.
+7. **Some modules are not active integrations:** the LAYA browser orchestrator and guardrails module are not wired into the current active browser/gateway path.
+8. **External side effects need their own proof:** an exception-free handler result is not enough to confirm that a message, form submission or other external change succeeded.
+
+The project audit documents additional gaps and evidence in [docs/audit/](docs/audit/).
+
+---
+
+## Documentation
+
+| Document | Description |
+|---|---|
+| [Architecture Overview](docs/architecture/OVERVIEW.md) | Current runtime structure |
+| [Execution Pipeline](docs/architecture/EXECUTION_PIPELINE.md) | Tool routing, cancellation and verification |
+| [Freefall Integration](docs/architecture/FREEFALL_INTEGRATION.md) | Direct local control API and limitations |
+| [Reminder Architecture](docs/architecture/REMINDERS.md) | Persistent storage and delivery |
+| [Runtime Capability Audit](docs/audit/RUNTIME_CAPABILITY_MATRIX.md) | LAYA, Freefall and live-path evidence |
+| [Final Implementation Report](docs/audit/FINAL_REPORT.md) | Cleanup history, tests and remaining work |
+| [Platform Support](docs/platform-support.md) | OS-specific readiness |
+| [Security Threat Model](docs/security/THREAT_MODEL.md) | Security assumptions and threat boundaries |
+| [Test Strategy](docs/testing/TEST_STRATEGY.md) | Testing approach |
+| [Changelog](CHANGELOG.md) | Project changes |
+
+---
+
+## License and third-party software
+
+MAX is licensed under **Creative Commons Attribution-NonCommercial 4.0 International (CC BY-NC 4.0)**. See [LICENSE](LICENSE) for the full terms.
+
+Freefall is a separate upstream project and is MIT licensed. MAX does not bundle or modify its source in this integration. Third-party notices are recorded in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ---
 
 <div align="center">
-
-Made by **CyberBlack** &nbsp;·&nbsp; Powered by **CyberBlack**
-
+  <strong>CyberBlack · MAX</strong><br />
+  <sub>Build carefully. Verify honestly. Keep improving.</sub>
 </div>
