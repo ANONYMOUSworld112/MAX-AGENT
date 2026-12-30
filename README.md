@@ -25,6 +25,7 @@
 
 - [Project overview](#project-overview)
 - [Features](#features)
+- [Quick start](#quick-start)
 - [Screenshots](#screenshots)
 - [Architecture](#architecture)
 - [Integrations and verified status](#integrations-and-verified-status)
@@ -97,18 +98,36 @@ MAX's prompt and tool architecture are intended to support coding assistance, de
 
 ---
 
+## Quick start
+
+For Windows, use PowerShell with Python 3.11 or newer:
+
+```powershell
+git clone https://github.com/ANONYMOUSworld112/MAX-AGENT.git
+cd MAX-AGENT
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+python -m playwright install chromium firefox
+python main.py
+```
+
+Configure your Gemini API key when MAX asks for setup. The detailed Windows, macOS and Linux instructions are in [Installation](#installation). Keep `config/api_keys.json` private; Git ignores it.
+
+---
+
 ## Screenshots
 
-The images below are **archived interface captures from 10 October 2026**. They document an earlier desktop UI state and are included as visual references; they should not be interpreted as screenshots of a fresh build from 30 December 2026.
+The following captures show the current PyQt UI shell rendered offline on 30 December 2026. They are screenshots of the real interface, but no Gemini session was connected; the `STARTING` and `Tool registry connecting` labels are expected in this offline preview.
 
 <div align="center">
-  <img src="docs/assets/screenshots/max-desktop-ui-2026-10-10.jpg" alt="Archived MAX desktop interface showing the conversation workspace and activity area" width="900" />
-  <p><em>MAX desktop workspace — archived capture, 10 October 2026.</em></p>
+  <img src="docs/assets/screenshots/max-desktop-ui.png" alt="Current CyberBlack MAX desktop interface showing the workspace overview and message composer" width="900" />
+  <p><em>Current MAX workspace — offline UI preview, 30 December 2026.</em></p>
 </div>
 
 <div align="center">
-  <img src="docs/assets/screenshots/max-activity-panel-2026-10-10.jpg" alt="Cropped detail of the MAX activity panel from the same archived capture" width="260" />
-  <p><em>Activity panel detail from the same capture.</em></p>
+  <img src="docs/assets/screenshots/max-controls-ui.png" alt="Current CyberBlack MAX desktop interface with its controls drawer open" width="900" />
+  <p><em>Controls drawer — offline UI preview, 30 December 2026.</em></p>
 </div>
 
 ---
