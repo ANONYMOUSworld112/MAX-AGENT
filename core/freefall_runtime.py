@@ -15,6 +15,7 @@ from typing import Any, Callable
 
 from core.contracts import ActionRequest, ChannelTrust, RiskLevel
 from core.gateway import ConfirmationRequiredError, ExecutionGateway, PolicyRejectionError
+from core.computer.router import ComputerProviderRouter
 from core.security.sanitizer import sanitize_data, sanitize_text
 
 logger = logging.getLogger("max.freefall")
@@ -162,15 +163,26 @@ class FreefallGatewayAdapter:
     """Expose Freefall's built-in control operations as MAX capabilities."""
 
     def __init__(self, client: FreefallControlClient, gateway: ExecutionGateway,
-                 confirm_request: Callable[[str, str, Callable[[], None]], str] | None = None) -> None:
+                 confirm_request: Callable[[str, str, Callable[[], None]], str] | None = None,
+                 computer_router: ComputerProviderRouter | None = None) -> None:
         self.client = client
         self.gateway = gateway
         self.confirm_request = confirm_request
+        self.computer_router = computer_router
         self._names = set(_FREEFALL_TOOLS)
         for name, (_, _, risk) in _FREEFALL_TOOLS.items():
             self.gateway.register_action_risk(name, risk)
+            if self.computer_router is not None:
+                # Stop has its own Freefall control connection and must not wait
+                # behind a long-running task's desktop resource lease.
+                resource = "freefall_stop" if name == "freefall_stop" else "desktop"
+                self.computer_router.bind(name, "freefall", resource)
             self.gateway.register_handler(
-                name, lambda _n, args, tool=name: self._call(tool, args),
+                name, lambda _n, args, tool=name: (
+                    self.computer_router.execute(
+                        tool, args, lambda action, params: self._call(action, params),
+                    ) if self.computer_router is not None else self._call(tool, args)
+                ),
             )
 
     def _call(self, name: str, arguments: dict[str, Any]) -> Any:

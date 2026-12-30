@@ -7,6 +7,7 @@ from typing import Any, Callable
 
 from core.contracts import ActionRequest, ChannelTrust, RiskLevel
 from core.gateway import ConfirmationRequiredError, ExecutionGateway, PolicyRejectionError
+from core.computer.router import ComputerProviderRouter, browser_provider
 from core.security.sanitizer import sanitize_data
 
 
@@ -14,25 +15,47 @@ class LiveGatewayAdapter:
     """Keep existing action/plugin schemas while gating their live execution."""
 
     def __init__(self, gateway: ExecutionGateway,
-                 confirm_request: Callable[[str, str, Callable[[], None]], str] | None = None) -> None:
+                 confirm_request: Callable[[str, str, Callable[[], None]], str] | None = None,
+                 computer_router: ComputerProviderRouter | None = None) -> None:
         self.gateway = gateway
         self.confirm_request = confirm_request
+        self.computer_router = computer_router
         self._names: set[str] = set()
 
     def register_handler(self, name: str, handler: Callable[[str, dict[str, Any]], dict[str, Any]],
-                         risk: RiskLevel) -> None:
+                         risk: RiskLevel, *, provider: str | Callable[[str, dict[str, Any]], str] | None = None,
+                         resource: str = "desktop") -> None:
         self._names.add(name)
         self.gateway.register_action_risk(name, risk)
+        if provider is not None:
+            if self.computer_router is None:
+                raise RuntimeError("Computer provider routing was requested but no router is configured")
+            self.computer_router.bind(name, provider, resource)
+            original = handler
+            handler = lambda action, args, source=original: self.computer_router.execute(
+                action, args, source,
+            )
         self.gateway.register_handler(name, handler)
 
     def register_action_registry(self, registry: Any,
                                  context_factory: Callable[[], dict[str, Any]]) -> None:
         for name in registry.names():
+            provider = None
+            resource = "desktop"
+            if name == "browser_control":
+                provider = browser_provider
+                resource = "browser"
+            elif name == "computer_control":
+                provider = "legacy_pyautogui"
+            elif name == "desktop_control":
+                provider = "legacy_desktop_action"
             self.register_handler(
                 name,
                 lambda action, args, source=registry:
                     _result_payload(source.run(action, args, context_factory())),
                 self.gateway.get_action_risk(name),
+                provider=provider,
+                resource=resource,
             )
 
     def register_plugin_registry(self, registry: Any,

@@ -2,11 +2,11 @@
 
 ## Current automated evidence
 
-The suite covers gateway policy, audit redaction, action/plugin adapters, direct Freefall control, cancellation generations, emergency-stop denial, and common input release. Freefall transport tests use a fake local endpoint and never capture or control the real desktop.
+The suite covers gateway policy, audit redaction, action/plugin adapters, direct Freefall control, deterministic computer-provider routing and resource serialization, cancellation generations, emergency-stop denial, and common input release. Freefall transport tests use a fake local endpoint and never capture or control the real desktop.
 
 Latest local validation:
 
-- `py -m pytest -q` — 45 passed.
+- `py -m pytest -q` — 50 passed.
 - `py -m compileall -q core actions main.py` — passed.
 - `git diff --check`.
 

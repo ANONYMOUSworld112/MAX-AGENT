@@ -6,8 +6,8 @@
 User voice / text
        -> Gemini Live function call
        -> main.py tool resolver
-          -> MAX action/plugin gateway adapter
-          -> direct Freefall control adapter
+          -> MAX action/plugin gateway adapter -> computer provider router
+          -> direct Freefall control adapter -> computer provider router
           -> MAX inline-tool gateway adapter
           -> unknown tool rejection
        -> policy -> one-time HUD approval when required -> handler
@@ -15,6 +15,8 @@ User voice / text
 ```
 
 `core/live_gateway.py` retains action and plugin loader signatures while registering handlers with `ExecutionGateway`. `core/freefall_runtime.py` sends direct JSON-line operations to Freefall's owner-only local endpoint. It does not use an MCP client or server. Risky actions require HUD confirmation by default. `MAX_FULL_ACCESS=1` can skip low- and medium-risk confirmations; high and critical actions remain gated, and prohibited actions remain blocked. Package installation is classified HIGH because installer hooks can change the host environment.
+
+Computer capability handlers share `core/computer/router.py`. The live runtime binds Freefall tools to the Freefall provider, `browser_control` to a deterministic native-browser / Firecrawl / Playwright selector, and legacy desktop action names to their current handlers. The router serializes operations sharing a named resource, checks the gateway cancellation token before and after the handler, and adds the selected `provider` to structured output so normal gateway verification and audit lifecycle still apply. Freefall stop uses a separate resource because its independent control connection must not wait behind a long task. This is a shared routing boundary; existing handlers remain provider implementations, and platform-specific Windows UI Automation is still used only where the legacy handler already calls it.
 
 MAX callers are classified as `SEMI_TRUSTED`. Low-risk calls can run without a prompt. Medium and high-risk calls require HUD approval by default. Critical calls require typed confirmation; full-access mode does not bypass that gate. Prohibited calls are always rejected. Unknown capability names default to HIGH.
 

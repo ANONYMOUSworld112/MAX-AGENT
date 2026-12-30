@@ -426,6 +426,7 @@ class MaxLive:
         from core.freefall_runtime import FreefallControlClient, FreefallGatewayAdapter
         from core.live_gateway import LiveGatewayAdapter
         from core.gateway import ExecutionGateway
+        from core.computer.router import ComputerProviderRouter
         from core.contracts import RiskLevel
         from core.access_mode import full_access_enabled
         from core.kill_switch import WatchdogHotkeyListener
@@ -515,14 +516,17 @@ class MaxLive:
         # Freefall is connected directly through its local owner-only control
         # endpoint; MAX does not start or use an MCP server.
         self._execution_gateway = ExecutionGateway(full_access=full_access_enabled())
+        self._computer_router = ComputerProviderRouter()
         self._freefall_adapter = FreefallGatewayAdapter(
             FreefallControlClient(),
             self._execution_gateway,
             confirm_request=self._request_execution_confirmation,
+            computer_router=self._computer_router,
         )
         self._live_gateway = LiveGatewayAdapter(
             self._execution_gateway,
             confirm_request=self._request_execution_confirmation,
+            computer_router=self._computer_router,
         )
         self._live_gateway.register_action_registry(
             self._action_registry,
@@ -581,6 +585,7 @@ class MaxLive:
         )
         self._live_gateway.register_handler(
             "screen_process", self._screen_gateway_handler, RiskLevel.MEDIUM,
+            provider="native_screen_capture",
         )
         self._live_gateway.register_handler(
             "close_camera", self._close_camera_gateway_handler, RiskLevel.LOW,
